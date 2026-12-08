@@ -249,6 +249,8 @@ def analyse_capture(records: Iterable[dict], schedule: Sequence[dict], *, contro
             raise ValueError("measured-derived analysis requires named physical session provenance")
         if any(slot.get("clock_scope") == "simulation-local" for slot in schedule):
             raise ValueError("simulation-local schedule cannot become measured-derived evidence")
+        if any("actual_t_us" not in slot or "uncertainty_us" not in slot or slot.get("clock_scope") != "receiver-local" for slot in schedule):
+            raise ValueError("physical code analysis requires actual receiver-local timing and uncertainty")
     starts, width = _schedule_rows(schedule)
     by_channel, invalid, seen, unaligned = defaultdict(list), defaultdict(int), set(), 0
     for record in samples:
@@ -264,13 +266,18 @@ def analyse_capture(records: Iterable[dict], schedule: Sequence[dict], *, contro
         if data.get("valid") is not True or not finite_number(data.get("raw")):
             invalid[ch] += 1
             continue
-        index = bisect.bisect_right(starts, t)-1
-        if index < 0 or t >= starts[index]+schedule[index]["duration_us"]:
+        scan_start, scan_end = data.get("scan_start_us", t), data.get("scan_end_us", t)
+        if ("scan_start_us" in data) != ("scan_end_us" in data):
+            raise ValueError("scan window needs both start and end")
+        if any(type(v) is not int or not 0 <= v <= t for v in (scan_start, scan_end)) or scan_start > scan_end:
+            raise ValueError("invalid local acquisition window")
+        index = bisect.bisect_right(starts, scan_start)-1
+        if index < 0 or scan_end >= starts[index]+schedule[index]["duration_us"]:
             invalid[ch] += 1
             unaligned += 1
             continue
         uncertainty = schedule[index].get("uncertainty_us", 0)
-        if uncertainty and (t < starts[index]+uncertainty or t >= starts[index]+schedule[index]["duration_us"]-uncertainty):
+        if scan_start < starts[index]+uncertainty or scan_end >= starts[index]+schedule[index]["duration_us"]-uncertainty:
             invalid[ch] += 1
             unaligned += 1
             continue
@@ -355,3 +362,78 @@ def analyse_capture(records: Iterable[dict], schedule: Sequence[dict], *, contro
             "limits": ["Local timing alignment is a supplied precondition; RF arrival is not a phase reference.",
                        "Permutation p is capture-level diagnostic; physical inference requires independent blocked replication.",
                        "Numeric rank alone cannot identify the physical coupling path."]}
+
+
+def analyse_baseline(records: Iterable[dict], *, include_traces: bool = True, include_psd: bool = True) -> dict:
+    """No-code passive/no-neighbour diagnostics; no invented schedule or pose.
+
+    A baseline capture alone does not test neighbour observability. Pairwise
+    covariance uses only exactly coincident local timestamps and reports support
+    counts; sequential samples are not silently phase-aligned/interpolated.
+    """
+    raw_records = []
+    for index, record in enumerate(records):
+        if index >= MAX_RECORDS:
+            raise ValueError("analysis record allocation bound exceeded")
+        validate_record(record)
+        raw_records.append(record)
+    samples = [r for r in raw_records if r["record"] == "touch_sample"]
+    identities = {(r["board_id"], r["session_id"], r["run_id"]) for r in samples}
+    classes = {r["evidence"] for r in samples}
+    if not samples or len(identities) != 1:
+        raise ValueError("baseline requires one nonempty local board/session/run")
+    if len(classes) != 1 or not classes <= {"measured", "derived", "simulated"}:
+        raise ValueError("baseline cannot mix evidence classes or analyse hypotheses")
+    evidence = "derived" if classes == {"measured"} else next(iter(classes))
+    if evidence != "simulated":
+        sessions = [r for r in raw_records if r["record"] == "session"
+                    and (r["board_id"], r["session_id"], r["run_id"]) in identities]
+        if len(sessions) != 1 or sessions[0]["data"].get("board_verification") == "simulated":
+            raise ValueError("measured-derived analysis requires named physical session provenance")
+    channels = sorted({r["data"]["channel"] for r in samples})
+    grouped, invalid, seen = defaultdict(list), defaultdict(int), set()
+    for record in samples:
+        ch, t, data = record["data"]["channel"], record["t_us"], record["data"]
+        if (ch, t) in seen:
+            raise ValueError("duplicate channel/timestamp would bias analysis")
+        seen.add((ch, t))
+        if data["valid"] and data["raw"] is not None:
+            grouped[ch].append((t, float(data["raw"])))
+        else:
+            invalid[ch] += 1
+    summaries, traces, fitted = {}, {}, {}
+    for ch in channels:
+        observations = sorted(grouped[ch])
+        times, values = [r[0] for r in observations], [r[1] for r in observations]
+        summary = trace_summary(times, values, include_psd=include_psd)
+        summary.update(invalid_samples=invalid[ch], valid_fraction=len(values)/(len(values)+invalid[ch]))
+        summaries[str(ch)] = summary
+        residual, _ = detrend(times, values)
+        fitted[ch] = dict(zip(times, residual, strict=True))
+        if include_traces:
+            scale = max(1.0, summary.get("robust_sd", 1.0))
+            traces[str(ch)] = {"t_us": times, "raw": values, "normalised": [v/scale for v in residual], "detrended": residual}
+    covariance, counts = [], []
+    for left in channels:
+        covrow, nrow = [], []
+        for right in channels:
+            common = sorted(set(fitted[left]) & set(fitted[right]))
+            x, y = [fitted[left][t] for t in common], [fitted[right][t] for t in common]
+            a, b = mean(x), mean(y)
+            covrow.append(sum((u-a)*(v-b) for u, v in zip(x, y, strict=True))/(len(common)-1) if len(common) > 1 else None)
+            nrow.append(len(common))
+        covariance.append(covrow)
+        counts.append(nrow)
+    board_id, session_id, run_id = next(iter(identities))
+    return {"schema": "esptelepathy.baseline_analysis", "schema_version": 1, "analysis_version": ANALYSIS_VERSION,
+            "evidence": evidence, "source_hashes": [canonical_hash(raw_records)], "board_id": board_id,
+            "session_id": session_id, "run_id": run_id, "channels": channels, "channel_summaries": summaries,
+            "channel_covariance": covariance, "covariance_pair_counts": counts, "traces": traces,
+            "invalid_samples": sum(invalid.values()),
+            "reported_dropped_records": sum(r["data"].get("dropped_records", 0) for r in raw_records if r["record"] == "event"),
+            "t_us": max(r["t_us"] for r in samples),
+            "signal_gate": {"detected": False, "status": "not_tested", "physical_claim": False,
+                            "reason": "A no-code baseline estimates noise; neighbour observability is not tested."},
+            "limits": ["No source code or pose transform was manufactured for this analysis.",
+                       "Sequential channels have covariance only where local timestamps coincide.",
+                       "PSD refuses irregular or missing samples rather than interpolating them."]}
