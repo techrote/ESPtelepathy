@@ -1,7 +1,7 @@
-idf_component_register(SRCS "esptelepathy_main.c" INCLUDE_DIRS "." REQUIRES esp_app_format)
+idf_component_register(SRCS "esptelepathy_main.c" INCLUDE_DIRS "." REQUIRES esp_app_format telemetry board touch_rx experiment)
 
 execute_process(
-    COMMAND git rev-parse --short=12 HEAD
+    COMMAND git rev-parse HEAD
     WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../.."
     RESULT_VARIABLE ESPTELEPATHY_GIT_RESULT
     OUTPUT_VARIABLE ESPTELEPATHY_GIT_SHA
