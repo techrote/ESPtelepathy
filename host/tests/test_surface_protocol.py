@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes as ct
 import dataclasses
 import itertools
+import json
 import random
 import shutil
 import struct
@@ -39,6 +40,16 @@ SENDER = int.from_bytes(MAC, "big")
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def golden_vectors():
+    value = json.loads((ROOT / "host/tests/fixtures/espnow-v1-golden.json").read_text())
+    for vector in value["vectors"]:
+        message = Message(vector["kind"], int(vector["sender_id_hex"], 16),
+                          int(vector["boot_id_hex"], 16), vector["seq"],
+                          vector["capabilities"], vector["sender_t_us"],
+                          vector["evidence"], bytes.fromhex(vector["payload_hex"]))
+        yield message, bytes.fromhex(vector["packet_hex"])
+
+
 def hello(seq=0, boot=0x1020304050607080, time=100):
     return Message(HELLO, SENDER, boot, seq, 1, time, "simulated", hello_payload("sim-a"))
 
@@ -53,6 +64,14 @@ def edge(source="sim-a", target="sim-b", dx=8, dy=0, q=0, **changes):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_frozen_all_kind_vectors(self):
+        kinds = set()
+        for message, packet in golden_vectors():
+            kinds.add(message.kind)
+            self.assertEqual(encode_message(message), packet)
+            self.assertEqual(decode_message(packet), message)
+        self.assertEqual(kinds, {1, 2, 3, 4, 5})
+
     def test_golden_identity(self):
         packet = encode_message(hello(seq=0xFFFFFFFE))
         self.assertEqual(packet[:44].hex(), "455450310101020000000200000000011020304050607080fffffffe00000001000000000000006400140000")
@@ -346,12 +365,8 @@ class PortableCTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_golden_codec_all_kinds_and_malformed_bytes(self):
-        messages = [hello(seq=0xFFFFFFFE),
-                    dataclasses.replace(hello(seq=2), kind=ANNOUNCE, payload=ANNOUNCE_BODY.pack(7, 1000000, 20000, 5000, 200, SENDER, 0, 2, 3, 0, 991)),
-                    dataclasses.replace(hello(seq=3), kind=ACK, payload=ACK_BODY.pack(7, 12, 1, 1002000, 200)),
-                    dataclasses.replace(hello(seq=4), kind=OBSERVATION, payload=OBSERVATION_BODY.pack(SENDER + 1, -2048, 512, 3, 1, 30000, 1000, b"\x12" * 32, 100))]
-        for message in messages:
-            packet = encode_message(message)
+        for message, packet in golden_vectors():
+            self.assertEqual(encode_message(message), packet)
             output = CMessage()
             self.assertEqual(self.lib.etp_link_decode(packet, len(packet), ct.byref(output)), 0)
             encoded, length = ct.create_string_buffer(112), ct.c_size_t()

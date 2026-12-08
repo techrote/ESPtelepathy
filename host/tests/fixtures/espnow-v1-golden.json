@@ -1,0 +1,82 @@
+{
+  "schema": "esptelepathy.espnow-golden-vectors",
+  "schema_version": 1,
+  "evidence": "simulated",
+  "physical_claim": false,
+  "wire_version": 1,
+  "description": "Frozen big-endian vectors; CRC32 is corruption detection, not authentication. 64-bit identity fields use hex strings to preserve them in JavaScript.",
+  "vectors": [
+    {
+      "name": "hello_seq_wrap",
+      "kind": 1,
+      "sender_id_hex": "020000000001",
+      "boot_id_hex": "1020304050607080",
+      "seq": 4294967294,
+      "capabilities": 1,
+      "sender_t_us": 100,
+      "evidence": "simulated",
+      "payload_hex": "0100000073696d2d610000000000000000000000",
+      "packet_hex": "455450310101020000000200000000011020304050607080fffffffe000000010000000000000064001400000100000073696d2d6100000000000000000000001779605f"
+    },
+    {
+      "name": "bounded_announcement",
+      "kind": 2,
+      "sender_id_hex": "020000000001",
+      "boot_id_hex": "1020304050607080",
+      "seq": 2,
+      "capabilities": 1,
+      "sender_t_us": 100,
+      "evidence": "simulated",
+      "payload_hex": "0000000700000000000f424000004e2000001388000000c8000002000000000100020300000003df",
+      "packet_hex": "45545031010202000000020000000001102030405060708000000002000000010000000000000064002800000000000700000000000f424000004e2000001388000000c8000002000000000100020300000003dff04fa782"
+    },
+    {
+      "name": "ack",
+      "kind": 3,
+      "sender_id_hex": "020000000001",
+      "boot_id_hex": "1020304050607080",
+      "seq": 3,
+      "capabilities": 1,
+      "sender_t_us": 100,
+      "evidence": "simulated",
+      "payload_hex": "000000070000000c0100000000000000000f4a10000000c8",
+      "packet_hex": "4554503101030200000002000000000110203040506070800000000300000001000000000000006400180000000000070000000c0100000000000000000f4a10000000c8e6659f2d"
+    },
+    {
+      "name": "accepted_observation",
+      "kind": 4,
+      "sender_id_hex": "020000000001",
+      "boot_id_hex": "1020304050607080",
+      "seq": 4,
+      "capabilities": 1,
+      "sender_t_us": 100,
+      "evidence": "simulated",
+      "payload_hex": "0000020000000002f800020003017530000003e8121212121212121212121212121212121212121212121212121212121212121200000064",
+      "packet_hex": "45545031010402000000020000000001102030405060708000000004000000010000000000000064003800000000020000000002f800020003017530000003e8121212121212121212121212121212121212121212121212121212121212121200000064ab08173e"
+    },
+    {
+      "name": "unknown_observation",
+      "kind": 4,
+      "sender_id_hex": "020000000001",
+      "boot_id_hex": "1020304050607080",
+      "seq": 5,
+      "capabilities": 1,
+      "sender_t_us": 100,
+      "evidence": "simulated",
+      "payload_hex": "00000200000000020000000000000000000003e8121212121212121212121212121212121212121212121212121212121212121200000064",
+      "packet_hex": "455450310104020000000200000000011020304050607080000000050000000100000000000000640038000000000200000000020000000000000000000003e8121212121212121212121212121212121212121212121212121212121212121200000064719d2f40"
+    },
+    {
+      "name": "bounded_status",
+      "kind": 5,
+      "sender_id_hex": "020000000001",
+      "boot_id_hex": "1020304050607080",
+      "seq": 6,
+      "capabilities": 1,
+      "sender_t_us": 100,
+      "evidence": "simulated",
+      "payload_hex": "000000030000004d",
+      "packet_hex": "4554503101050200000002000000000110203040506070800000000600000001000000000000006400080000000000030000004d01e36f53"
+    }
+  ]
+}
