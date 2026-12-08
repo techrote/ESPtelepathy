@@ -8,6 +8,7 @@ import sys
 
 from . import __version__
 from .identity import parse_identity_line
+from .telemetry import CaptureError, CaptureState, iter_capture, validate_dataset
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,6 +24,14 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         help="identity line; when omitted, one line is read from stdin",
     )
+    capture_parser = subparsers.add_parser(
+        "validate-capture", help="validate immutable version-1 NDJSON"
+    )
+    capture_parser.add_argument("path")
+    dataset_parser = subparsers.add_parser(
+        "validate-dataset", help="validate capture hashes and provenance"
+    )
+    dataset_parser.add_argument("path")
     return parser
 
 
@@ -33,6 +42,19 @@ def main(argv: list[str] | None = None) -> int:
         identity = parse_identity_line(line)
         print(json.dumps(identity.as_dict(), sort_keys=True, separators=(",", ":")))
         return 0
+    try:
+        if args.command == "validate-capture":
+            state = CaptureState()
+            for _ in iter_capture(args.path, state=state):
+                pass
+            print(json.dumps(state.summary(), sort_keys=True))
+            return 0
+        if args.command == "validate-dataset":
+            print(json.dumps(validate_dataset(args.path), sort_keys=True))
+            return 0
+    except (CaptureError, OSError) as exc:
+        print(f"capture rejected: {exc}", file=sys.stderr)
+        return 2
     raise AssertionError(f"unhandled command: {args.command}")
 
 
