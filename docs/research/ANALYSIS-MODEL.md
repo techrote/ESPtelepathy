@@ -101,6 +101,8 @@ result = demo_pipeline(seed=99371, quarter_turns=0, offset=0, noise=4,
 
 The laboratory loads an integrity-checked fixed synthetic model/qualification when bundled assets are present. Otherwise `build_demo_model()` reproduces the same seeded campaign. Interactive pose/noise controls never refit the model to the requested answer. Returned raw records, independent truth, traces, diagnosis, pose hypothesis and frozen evaluation expose the complete software path.
 
+Synthetic default run and session UUIDs include the complete canonical configuration hash, simulation version, board identities, observation seed and independent schedule seed. Sample identities additionally include the resolved run and session. Identical arguments reproduce identical captures; changing an orientation, noise level, field model or schedule seed cannot silently reuse a default capture identity. Explicit run/session overrides remain available for intentional grouping. These identifiers never enter the predictive feature vector.
+
 ```sh
 python tools/dev.py check
 python -m unittest host.tests.test_analysis host.tests.test_response -v
