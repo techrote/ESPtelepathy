@@ -1,0 +1,10 @@
+menu "ESPtelepathy experimental peer transport"
+config ETP_EXPERIMENTAL_ESPNOW
+    bool "Compile operator-gated experimental ESP-NOW radio adapter"
+    default n
+    help
+        Only exposes an explicitly called adapter; never starts Wi-Fi at boot.
+        Named actual-board verification, operator acknowledgement, <=60-second
+        duration and a live 2-second operator heartbeat are still mandatory.
+        No received message can dispatch a GPIO/LED probe or establish adjacency.
+endmenu

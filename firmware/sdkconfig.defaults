@@ -1,0 +1,4 @@
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# Physical modes are intentionally disarmed in the default image.
+# CONFIG_ETP_PASSIVE_CAPTURE is not set
+# CONFIG_ETP_EXPERIMENTAL_ESPNOW is not set
