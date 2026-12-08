@@ -15,8 +15,15 @@ _REFERENCE = load_reference_profile()
 MAX_COMPONENT = _REFERENCE["led"]["max_component_pwm"]
 MAX_TOTAL_RGB = _REFERENCE["led"]["max_total_rgb"]
 PATTERNS = (
-    "off", "uniform", "checker", "row", "column",
-    "quadrant", "sparse", "random_half", "diagonal",
+    "off",
+    "uniform",
+    "checker",
+    "row",
+    "column",
+    "quadrant",
+    "sparse",
+    "random_half",
+    "diagonal",
 )
 CODE_FAMILIES = ("low", "high", "prbs7", "hadamard32", "balanced128")
 
@@ -59,8 +66,11 @@ def validate_frame(frame: Sequence[Sequence[int]]) -> None:
 
 
 def make_frame(
-    pattern: str, rgb: tuple[int, int, int] = (0, 4, 0),
-    *, seed: int = 1, phase: int = 0,
+    pattern: str,
+    rgb: tuple[int, int, int] = (0, 4, 0),
+    *,
+    seed: int = 1,
+    phase: int = 0,
 ) -> list[list[int]]:
     if pattern not in PATTERNS:
         raise ValueError("unknown frame pattern")
@@ -104,19 +114,21 @@ def pack_grb(frame: Sequence[Sequence[int]], mapping: Sequence[int]) -> bytes:
     """Pure software packing; callers must separately verify physical mapping."""
     validate_frame(frame)
     if (
-        len(mapping) != 64 or any(type(x) is not int for x in mapping)
+        len(mapping) != 64
+        or any(type(x) is not int for x in mapping)
         or sorted(mapping) != list(range(64))
     ):
         raise ValueError("physical mapping must be a complete permutation")
     packed = bytearray(192)
     for logical, pixel in enumerate(frame):
         physical = mapping[logical]
-        packed[physical * 3:physical * 3 + 3] = bytes((pixel[1], pixel[0], pixel[2]))
+        packed[physical * 3 : physical * 3 + 3] = bytes((pixel[1], pixel[0], pixel[2]))
     return bytes(packed)
 
 
 def load_summary(
-    frame: Sequence[Sequence[int]], previous: Sequence[Sequence[int]] | None = None,
+    frame: Sequence[Sequence[int]],
+    previous: Sequence[Sequence[int]] | None = None,
 ) -> dict:
     validate_frame(frame)
     if previous is not None:
@@ -155,12 +167,17 @@ def load_summary(
         "logical_grb_bit_transitions": transitions,
         "changed_pixels": (
             sum(list(a) != list(b) for a, b in zip(frame, previous, strict=True))
-            if previous is not None else None
+            if previous is not None
+            else None
         ),
         "delta_rgb": (
-            sum(abs(a - b) for p, q in zip(frame, previous, strict=True)
-                for a, b in zip(p, q, strict=True))
-            if previous is not None else None
+            sum(
+                abs(a - b)
+                for p, q in zip(frame, previous, strict=True)
+                for a, b in zip(p, q, strict=True)
+            )
+            if previous is not None
+            else None
         ),
         "predicted_dynamic_led_ma": total * 20 / 255,
         "current_model": "unverified 20mA per full channel; excludes idle/MCU/radio",
@@ -203,14 +220,23 @@ def code_id(symbols: Sequence[int]) -> str:
 
 
 def code_descriptor(
-    family: str, *, seed: int = 1, index: int = 1, symbol_us: int = 100000,
+    family: str,
+    *,
+    seed: int = 1,
+    index: int = 1,
+    symbol_us: int = 100000,
 ) -> dict:
     if type(symbol_us) is not int or not 1000 <= symbol_us <= 1_000_000:
         raise ValueError("symbol_us must be 1000..1000000")
     symbols = generate_code(family, seed=seed, index=index)
     return {
-        "algorithm": "etp-codes-v1", "family": family, "seed": seed, "index": index,
-        "symbol_us": symbol_us, "symbols": symbols, "code_id": code_id(symbols),
+        "algorithm": "etp-codes-v1",
+        "family": family,
+        "seed": seed,
+        "index": index,
+        "symbol_us": symbol_us,
+        "symbols": symbols,
+        "code_id": code_id(symbols),
         "period_us": len(symbols) * symbol_us,
         "physical_execution_authorized": False,
         "warning": "PRBS7 seeds are cyclic shifts; wrong-code controls need fixed alignment.",

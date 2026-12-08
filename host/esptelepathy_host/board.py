@@ -94,9 +94,7 @@ def _pin_set(value: Any, name: str) -> set[int]:
     return set(value)
 
 
-def validate_attestation(
-    attestation: dict[str, Any], *, require_verified: bool = True
-) -> None:
+def validate_attestation(attestation: dict[str, Any], *, require_verified: bool = True) -> None:
     """Validate the declaration; this cannot independently verify physics."""
     reference = load_reference_profile()
     if (
@@ -115,8 +113,12 @@ def validate_attestation(
     if not isinstance(logical_id, str) or not _ID.fullmatch(logical_id):
         raise BoardError("invalid logical board ID")
     for field in (
-        "pin_ownership_verified", "memory_package_checked", "output_loads_checked",
-        "led_mapping_verified", "led_polarity_verified", "led_invert_output",
+        "pin_ownership_verified",
+        "memory_package_checked",
+        "output_loads_checked",
+        "led_mapping_verified",
+        "led_polarity_verified",
+        "led_invert_output",
     ):
         if type(attestation.get(field)) is not bool:
             raise BoardError(f"{field} must be a boolean")
@@ -137,7 +139,8 @@ def validate_attestation(
     mapping = attestation.get("logical_to_physical")
     if attestation["led_mapping_verified"]:
         if (
-            not isinstance(mapping, list) or len(mapping) != 64
+            not isinstance(mapping, list)
+            or len(mapping) != 64
             or any(type(x) is not int for x in mapping)
             or sorted(mapping) != list(range(64))
         ):
@@ -194,9 +197,14 @@ def load_attestation(path: Path, *, require_verified: bool = True) -> dict[str, 
 
 
 def authorize_claims(
-    attestation: dict[str, Any], *, touch: list[int] | None = None,
-    probes: list[int] | None = None, led: bool = False, imu: bool = False,
-    post_frame_probe: bool = False, runtime_mac: str | None = None,
+    attestation: dict[str, Any],
+    *,
+    touch: list[int] | None = None,
+    probes: list[int] | None = None,
+    led: bool = False,
+    imu: bool = False,
+    post_frame_probe: bool = False,
+    runtime_mac: str | None = None,
 ) -> dict[str, Any]:
     """Check declared prerequisites only; this never operates hardware."""
     validate_attestation(attestation)
@@ -244,13 +252,17 @@ def authorize_claims(
 def capability_report(attestation: dict[str, Any] | None = None) -> dict[str, Any]:
     reference = load_reference_profile()
     report = {
-        "schema": "esptelepathy.capabilities", "schema_version": 1,
-        "evidence": "hypothesis", "profile_id": reference["profile_id"],
-        "profile_sha256": reference["source_sha256"], "verification": "pending",
+        "schema": "esptelepathy.capabilities",
+        "schema_version": 1,
+        "evidence": "hypothesis",
+        "profile_id": reference["profile_id"],
+        "profile_sha256": reference["source_sha256"],
+        "verification": "pending",
         "stock_touch_gpio": reference["stock_touch_gpio"],
         "stock_digital_probe_gpio": reference["stock_digital_probe_gpio"],
         "unavailable_touch_gpio": reference["unavailable_touch_gpio"],
-        "four_edge_electrodes": False, "post_frame_probe_admitted": False,
+        "four_edge_electrodes": False,
+        "post_frame_probe_admitted": False,
         "physical_gate_passed": False,
     }
     if attestation is not None:
@@ -266,21 +278,29 @@ def attestation_c_header(attestation: dict[str, Any]) -> str:
     mask = sum(1 << pin for pin in attestation["verified_gpio"])
     lines = [
         "/* Operator declaration only; not automatic physical qualification. */",
-        "#pragma once", '#include "etp_board.h"', "#include <string.h>",
+        "#pragma once",
+        '#include "etp_board.h"',
+        "#include <string.h>",
         "#define ETP_OPERATOR_PROFILE_PRESENT 1",
         "static inline void etp_load_operator_profile(etp_board_profile_t *profile)",
-        "{", "    etp_board_reference(profile);",
+        "{",
+        "    etp_board_reference(profile);",
     ]
     for field in ("profile_id", "physical_board_id", "hardware_id", "verification_sha256"):
         value = json.dumps(attestation[field], ensure_ascii=True)
         lines.append(f"    memcpy(profile->{field}, {value}, sizeof({value}));")
-    lines.extend([
-        "    profile->purchased_unit_verified = true;",
-        f"    profile->verified_gpio_mask = UINT64_C(0x{mask:016x});",
-    ])
+    lines.extend(
+        [
+            "    profile->purchased_unit_verified = true;",
+            f"    profile->verified_gpio_mask = UINT64_C(0x{mask:016x});",
+        ]
+    )
     for field in (
-        "led_mapping_verified", "led_polarity_verified", "led_invert_output",
-        "output_loads_checked", "memory_package_checked",
+        "led_mapping_verified",
+        "led_polarity_verified",
+        "led_invert_output",
+        "output_loads_checked",
+        "memory_package_checked",
     ):
         lines.append(f"    profile->{field} = {str(attestation[field]).lower()};")
     for field in ("led_max_component", "led_max_total_rgb"):
