@@ -58,7 +58,7 @@ class SimulationConfig:
             raise ValueError("simulated stock channels are GPIO1..7")
         if not set(self.missing_channels) <= set(self.channels):
             raise ValueError("missing channels must be in configured channels")
-        if self.quarter_turns not in (0, 1, 2, 3) or isinstance(self.quarter_turns, bool):
+        if type(self.quarter_turns) is not int or self.quarter_turns not in (0, 1, 2, 3):
             raise ValueError("quarter_turns must be 0..3")
         if self.facing not in ("left", "right", "top", "bottom"):
             raise ValueError("unknown simulated facing")
@@ -126,8 +126,8 @@ def simulate_capture(config: SimulationConfig | None = None, *, seed: int = 1141
                      session_id: str | None = None, run_id: str | None = None, schedule_seed: int | None = None) -> dict:
     config = config or SimulationConfig()
     config.validate()
-    if not isinstance(seed, int) or isinstance(seed, bool):
-        raise ValueError("simulation seed must be integer")
+    if type(seed) is not int or not 0 <= seed <= 0xFFFFFFFF:
+        raise ValueError("simulation seed must be uint32")
     if board_id == peer_id or not board_id.startswith("sim-") or not peer_id.startswith("sim-"):
         raise ValueError("simulation identities must be distinct and begin sim-")
     session_id = session_id or str(uuid.uuid5(uuid.NAMESPACE_URL, f"esptelepathy-sim:session:{seed}:{board_id}:{peer_id}"))

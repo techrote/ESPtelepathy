@@ -7,6 +7,7 @@ from host.esptelepathy_host.inference import (
     _demo_model,
     demo_pipeline,
     evaluate_baseline,
+    evaluate_feature_ablations,
     fit_baseline,
     infer_pose,
     permute_training_labels,
@@ -85,6 +86,18 @@ class ResponseVolumeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hash"):
             assert_no_leakage(changed, split)
 
+    def test_malformed_response_schema_and_names_are_rejected(self):
+        for field, bad in [("schema_version", True), ("feature_names", [["invalid"], "coupling.ch2.mode0"]),
+                           ("truth", []), ("source_hashes", {"a"*64: 1})]:
+            sample = toy_sample(0)
+            sample[field] = bad
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_sample(sample)
+        sample = toy_sample(0)
+        sample["truth"]["transform"]["quarter_turns"] = 1.0
+        with self.assertRaises(ValueError):
+            validate_sample(sample)
+
     def test_format_cannot_hide_identity_as_feature_or_mix_evidence(self):
         samples = [toy_sample(i) for i in range(4)]
         bad = copy.deepcopy(samples[0])
@@ -98,6 +111,45 @@ class ResponseVolumeTests(unittest.TestCase):
         volume = response_volume(samples)
         self.assertFalse(volume["calibrated_physical_volume"])
         self.assertEqual(volume["summary"]["interpolation"], "none")
+
+
+class AblationAndAmbiguityTests(unittest.TestCase):
+    @staticmethod
+    def campaign():
+        samples = []
+        for pair in range(6):
+            for q in range(4):
+                sample = toy_sample(pair*4+q, pair=[f"sim-p{pair}-a", f"sim-p{pair}-b"])
+                sample["features"] = [float(20*(-1)**(q//2)), float(20*(-1)**q)]
+                samples.append(sample)
+        split = split_response_volume(samples, mode=("pair", "session", "board"))
+        return samples, split, materialise_split(samples, split)
+
+    def test_frozen_feature_ablation_exposes_lost_dimensions(self):
+        samples, split, _ = self.campaign()
+        report = evaluate_feature_ablations(samples, split)
+        full = report["results"]["all_channels_all_modes"]["evaluation"]["metrics"]
+        single = report["results"]["one_channel_only"]["evaluation"]["metrics"]
+        self.assertEqual(full["false_accepts"], 0)
+        self.assertGreater(full["accepted"], 0)
+        self.assertEqual(single["accepted"], 0)
+        self.assertFalse(report["physical_claim"])
+        self.assertEqual(report["frozen_group_split"], split["sha256"])
+
+    def test_shuffled_training_labels_fail_calibration(self):
+        _, _, parts = self.campaign()
+        model = fit_baseline(permute_training_labels(parts["train"], seed=8111), parts["calibration"])
+        report = evaluate_baseline(model, parts["evaluation"])
+        self.assertNotEqual(model["readiness"], "simulated_calibration")
+        self.assertEqual(report["metrics"]["accepted"], 0)
+
+    def test_feature_semantics_mismatch_refused(self):
+        _, _, parts = self.campaign()
+        model = fit_baseline(parts["train"], parts["calibration"])
+        sample = copy.deepcopy(parts["evaluation"][0])
+        sample["feature_spec"] = "different-statistic-with-same-feature-names"
+        with self.assertRaisesRegex(ValueError, "layout"):
+            infer_pose(model, sample, source="sim-a", target="sim-b")
 
 
 class RawToPoseTests(unittest.TestCase):
@@ -134,6 +186,11 @@ class RawToPoseTests(unittest.TestCase):
                 output = demo_pipeline(**settings)["observation"]
                 self.assertNotEqual(output["status"], "accepted")
                 self.assertIsNone(output["transform"])
+
+    def test_aliased_raw_field_cannot_create_a_pose(self):
+        output = demo_pipeline(ambiguous=True)["observation"]
+        self.assertNotEqual(output["status"], "accepted")
+        self.assertIsNone(output["transform"])
 
     def test_no_interpolation_outside_calibrated_offset(self):
         output = demo_pipeline(offset=1)["observation"]

@@ -13,9 +13,11 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from .observability import analyse_capture, canonical_hash, finite_number, mean, quantile, variance
 from .response import (
+    assert_no_leakage,
     build_response_sample,
     group_tokens,
     materialise_split,
@@ -84,7 +86,8 @@ def fit_baseline(train: Sequence[dict], calibration: Sequence[dict], *, config: 
     if train_tokens & calibration_tokens or len({s["sample_id"] for s in all_samples}) != len(all_samples):
         raise ValueError("training/calibration session, run, pair or capture leakage")
     evidence, layouts = {s["evidence"] for s in all_samples}, {tuple(s["feature_names"]) for s in all_samples}
-    if len(evidence) != 1 or len(layouts) != 1:
+    specifications = {s.get("feature_spec", "touch-code-coefficients-v1") for s in all_samples}
+    if len(evidence) != 1 or len(layouts) != 1 or len(specifications) != 1:
         raise ValueError("evidence or feature layout mismatch")
     grouped, excluded = defaultdict(list), []
     for sample in train:
@@ -98,7 +101,7 @@ def fit_baseline(train: Sequence[dict], calibration: Sequence[dict], *, config: 
     centroids = {label: [mean([s["features"][i] for s in group]) for i in range(width)] for label, group in sorted(grouped.items())}
     scales = [max(config.feature_scale_floor, math.sqrt(variance([s["features"][i]-centroids[label][i] for label, group in grouped.items() for s in group]))) for i in range(width)]
     model = {"schema": "esptelepathy.pose_model", "schema_version": 1, "model_version": MODEL_VERSION, "evidence": next(iter(evidence)),
-             "physical_admission": False, "feature_names": list(next(iter(layouts))), "feature_scales": scales, "centroids": centroids, "config": asdict(config),
+             "physical_admission": False, "feature_spec": next(iter(specifications)), "feature_names": list(next(iter(layouts))), "feature_scales": scales, "centroids": centroids, "config": asdict(config),
              "train_sha256": canonical_hash(sorted(train, key=lambda s: s["sample_id"])), "calibration_sha256": canonical_hash(sorted(calibration, key=lambda s: s["sample_id"])),
              "train_ids": sorted(s["sample_id"] for s in train), "calibration_ids": sorted(s["sample_id"] for s in calibration),
              "fit_group_tokens": [list(t) for t in sorted(train_tokens | calibration_tokens)],
@@ -154,7 +157,7 @@ def infer_pose(model: dict, sample: dict, *, source: str, target: str, t_us: int
     if isinstance(timestamp, bool) or not isinstance(timestamp, int) or not 0 <= timestamp < 2**64:
         raise ValueError("inference timestamp invalid")
     values = sample.get("features", [])
-    if sample.get("feature_names") != model["feature_names"] or len(values) != len(model["feature_names"]):
+    if sample.get("feature_names") != model["feature_names"] or len(values) != len(model["feature_names"]) or sample.get("feature_spec", "touch-code-coefficients-v1") != model["feature_spec"]:
         raise ValueError("inference feature layout mismatch")
     if any(v is not None and not finite_number(v) for v in values):
         raise ValueError("inference feature non-finite")
@@ -232,7 +235,9 @@ def evaluate_baseline(model: dict, evaluation: Sequence[dict]) -> dict:
             "evaluation_sha256": canonical_hash(sorted(evaluation, key=lambda s: s["sample_id"])), "metrics": summarize(rows),
             "class_balance": dict(sorted(counts.items())), "majority_baseline": max(counts.values())/len(rows), "balanced_chance": 1/len(counts),
             "confusion": {k: dict(v) for k, v in sorted(confusion.items())}, "by_group": {k: summarize(v) for k, v in sorted(groups.items())},
-            "score_reliability": bins, "score_is_probability": False, "rows": rows, "physical_claim": False}
+            "score_reliability": bins, "score_is_probability": False, "rows": rows, "physical_claim": False,
+            "independent_board_pairs": len({tuple(sorted(s["metadata"]["board_pair"])) for s in evaluation}),
+            "interval_caution": "Wilson assumes independent accepted samples; within-pair correlation can make this optimistic. It is not a physical assurance bound."}
 
 
 def permute_training_labels(samples: Sequence[dict], *, seed: int) -> list[dict]:
@@ -261,14 +266,37 @@ def synthetic_response_volume(*, seed: int = 2903, model: str = "spatial", pairs
                                              "orientations": list(orientations), "offsets": list(offsets), "noise": noise, "coupling": coupling, "physical_calibration": False})
 
 
-@lru_cache(maxsize=4)
-def _demo_model(ambiguous: bool = False) -> tuple[dict, dict]:
+def build_demo_model(ambiguous: bool = False) -> tuple[dict, dict]:
     volume = synthetic_response_volume(model="orientation_alias" if ambiguous else "spatial")
     split = split_response_volume(volume["samples"], mode=("pair", "session", "board"), seed=6133)
     parts = materialise_split(volume["samples"], split)
     model = fit_baseline(parts["train"], parts["calibration"])
     evaluation = evaluate_baseline(model, parts["evaluation"])
     return model, {"split": split, "evaluation": evaluation, "campaign": volume["campaign"], "samples_sha256": volume["samples_sha256"]}
+
+
+
+@lru_cache(maxsize=2)
+def _demo_model(ambiguous: bool = False) -> tuple[dict, dict]:
+    """Load immutable synthetic qualification; rebuild only if asset is absent."""
+    name = "synthetic_alias_v1.json" if ambiguous else "synthetic_left_edge_v1.json"
+    path = Path(__file__).with_name("data") / name
+    if not path.exists():
+        return build_demo_model(ambiguous)
+    if path.stat().st_size > 2_000_000:
+        raise ValueError("built-in synthetic model exceeds asset bound")
+    bundle = json.loads(path.read_text(encoding="utf-8"))
+    if bundle.get("schema") != "esptelepathy.builtin_synthetic_model" or bundle.get("schema_version") != 1:
+        raise ValueError("unsupported built-in synthetic model asset")
+    model, qualification = bundle["model"], bundle["qualification"]
+    body = {k: v for k, v in model.items() if k != "sha256"}
+    if canonical_hash(body) != model.get("sha256") or model.get("model_version") != MODEL_VERSION:
+        raise ValueError("built-in synthetic model integrity/version mismatch")
+    if model.get("evidence") != "simulated" or model.get("physical_admission") is not False:
+        raise ValueError("built-in model cannot claim physical admission")
+    if canonical_hash(qualification) != bundle.get("qualification_sha256"):
+        raise ValueError("built-in qualification integrity mismatch")
+    return model, qualification
 
 
 def demo_pipeline(*, seed: int = 99371, quarter_turns: int = 0, offset: float = 0, noise: float = 4, coupling: float = 120,
@@ -283,3 +311,41 @@ def demo_pipeline(*, seed: int = 99371, quarter_turns: int = 0, offset: float = 
     return {"schema": "esptelepathy.synthetic_pipeline", "schema_version": 1, "evidence": "simulated", "records": capture["records"],
             "schedule": capture["schedule"], "truth": capture["truth"], "provenance": capture["provenance"], "metadata": capture["metadata"],
             "diagnostics": diagnostics, "observation": observation, "qualification": qualification, "model_sha256": model["sha256"], "physical_claim": False}
+
+
+def evaluate_feature_ablations(samples: Sequence[dict], split: dict) -> dict:
+    """Freeze group allocation while evaluating channel/mode subsets.
+
+    Observability admission is held fixed from raw acquisition. These are pose
+    feature ablations conditional on that gate, not new presence experiments.
+    Each subset gets training-only templates and calibration-only rejection;
+    evaluation labels never select a feature subset or threshold.
+    """
+    assert_no_leakage(samples, split)
+    names = samples[0]["feature_names"]
+    first_channel = names[0].split(".")[1]
+    masks = {
+        "all_channels_all_modes": list(range(len(names))),
+        "one_channel_only": [i for i, name in enumerate(names) if name.split(".")[1] == first_channel],
+        "one_source_mode_only": [i for i, name in enumerate(names) if name.endswith(".mode0")],
+    }
+    results = {}
+    for name, indices in masks.items():
+        if not indices:
+            continue
+        selected = copy.deepcopy(list(samples))
+        for sample in selected:
+            sample["feature_names"] = [sample["feature_names"][i] for i in indices]
+            sample["features"] = [sample["features"][i] for i in indices]
+            sample["feature_spec"] = sample.get("feature_spec", "touch-code-coefficients-v1") + ":" + name
+        frozen = copy.deepcopy(split)
+        frozen["source_sha256"] = canonical_hash(sorted(selected, key=lambda s: s["sample_id"]))
+        frozen.pop("sha256", None)
+        frozen["sha256"] = canonical_hash(frozen)
+        parts = materialise_split(selected, frozen)
+        model = fit_baseline(parts["train"], parts["calibration"])
+        results[name] = {"feature_names": selected[0]["feature_names"], "model_readiness": model["readiness"],
+                         "model_sha256": model["sha256"], "evaluation": evaluate_baseline(model, parts["evaluation"])}
+    return {"schema": "esptelepathy.feature_ablations", "schema_version": 1, "evidence": samples[0]["evidence"],
+            "frozen_group_split": split["sha256"], "results": results, "physical_claim": False,
+            "selection": "No subset is automatically promoted from evaluation results."}

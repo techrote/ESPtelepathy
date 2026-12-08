@@ -166,8 +166,22 @@ class SyntheticObservabilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "physical session provenance"):
             analyse_capture(capture["records"], capture["schedule"], permutations=19, include_psd=False)
 
+    def test_rotation_alias_has_identical_observations_for_different_truth(self):
+        first = simulate_capture(SimulationConfig(model="orientation_alias", quarter_turns=0), seed=391)
+        other = simulate_capture(SimulationConfig(model="orientation_alias", quarter_turns=3), seed=391)
+        self.assertEqual(first["records"], other["records"])
+        self.assertNotEqual(first["truth"], other["truth"])
+
+    def test_giant_and_unscaled_code_values_rejected(self):
+        capture = simulate_capture()
+        for value in (2, 2**4096, float("inf")):
+            schedule = copy.deepcopy(capture["schedule"])
+            schedule[0]["modes"][0] = value
+            with self.assertRaises(ValueError):
+                analyse_capture(capture["records"], schedule, permutations=19, include_psd=False)
+
     def test_invalid_and_bounded_simulation_configuration(self):
-        for config in (SimulationConfig(samples=999999), SimulationConfig(noise=float("nan")), SimulationConfig(quarter_turns=True), SimulationConfig(channels=(8,))):
+        for config in (SimulationConfig(samples=999999), SimulationConfig(noise=float("nan")), SimulationConfig(quarter_turns=True), SimulationConfig(quarter_turns=1.0), SimulationConfig(channels=(8,))):
             with self.assertRaises(ValueError):
                 simulate_capture(config)
         with self.assertRaises(ValueError):
