@@ -55,10 +55,13 @@
     }));
   }
   async function request(path, payload) {
-    const options = payload === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
+    const options = payload === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: typeof payload === "string" ? payload : JSON.stringify(payload)};
     const response = await fetch(path, options);
-    const result = await response.json();
+    const sourceJSON = await response.text(), result = JSON.parse(sourceJSON);
     if (!response.ok) throw new Error(result.error || "Laboratory request failed");
+    // Preserve the server's exact numeric representation and capture hashes.
+    // JavaScript stringify changes 1.0 to 1 and rounds integers above 2**53.
+    Object.defineProperty(result, "_sourceJSON", {value: sourceJSON});
     return result;
   }
   function controlsFromConfig() {
@@ -319,7 +322,7 @@
   $("channel").addEventListener("change", drawTrace); $("trace-mode").addEventListener("change", drawTrace);
   $("download").addEventListener("click", () => {
     if (!state.result || state.pending) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(state.result) + "\n"], {type: "application/json"}));
+    const url = URL.createObjectURL(new Blob([state.result._sourceJSON], {type: "application/json"}));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = `esptelepathy-${state.result.config.scenario}-${state.result.config.seed}.json`;
     anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
@@ -329,7 +332,7 @@
     if (file.size > 12 * 1024 * 1024) { showError("Replay exceeds the 12 MiB laboratory input bound."); return; }
     state.busy = true; state.generation++; $("busy").hidden = false; showError(null);
     try {
-      const result = await request("/api/replay", JSON.parse(await file.text()));
+      const result = await request("/api/replay", await file.text());
       state.result = result; state.config = copy(result.config); state.pending = false; state.selected = state.config.nodes[1].id;
       controlsFromConfig(); updatePanels(); logEvent("Verified replay · identical raw signals, analyses and topology · " + result.sha256.slice(0, 12), "good");
     } catch (error) { showError("Replay rejected: " + error.message); }
