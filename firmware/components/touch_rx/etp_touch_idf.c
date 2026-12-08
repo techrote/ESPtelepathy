@@ -90,9 +90,20 @@ etp_hw_status_t etp_touch_idf_open(etp_touch_idf_t *receiver,
         error = touch_sensor_register_callbacks(receiver->controller, &callbacks, receiver);
         if (error != ESP_OK) goto fail;
     }
+    /* Setup must not let a delayed driver call outlive the operator lease. */
+    status = etp_experiment_poll(guard, (uint64_t)esp_timer_get_time());
+    if (status != ETP_HW_OK) {
+        etp_touch_idf_close(receiver);
+        return status;
+    }
     error = touch_sensor_enable(receiver->controller);
     if (error != ESP_OK) goto fail;
     receiver->enabled = receiver->opened = true;
+    status = etp_experiment_poll(guard, (uint64_t)esp_timer_get_time());
+    if (status != ETP_HW_OK) {
+        etp_touch_idf_close(receiver);
+        return status;
+    }
     /* Initial scans are returned and flagged warmup, not silently discarded. */
     return ETP_HW_OK;
 fail:

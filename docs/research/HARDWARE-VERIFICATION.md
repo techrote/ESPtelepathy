@@ -90,6 +90,13 @@ python -m host.esptelepathy_host export-profile actual-board.json --output firmw
 python tools/dev.py firmware-build --profile experimental
 ```
 
+The generated header also stamps the logical board ID and the exact canonical
+reference hash as `ETP_OPERATOR_BOARD_ID` and
+`ETP_OPERATOR_PROFILE_REFERENCE_SHA256`. The runtime must compare the latter
+against `ETP_REFERENCE_SOURCE_SHA256` from its own generated profile before arm;
+an old header cannot implicitly attest changed reference defaults. Host `INFO`
+and session checks must retain the logical ID separately from the physical ID.
+
 Keep this unit-specific header out of reusable default firmware. The ordinary
 `python tools/dev.py firmware-build` builds diagnostics; `--profile experimental`
 compiles `CONFIG_ETP_PASSIVE_CAPTURE=y` and the separately gated ESP-NOW component.

@@ -121,7 +121,15 @@ class BoardTests(unittest.TestCase):
             self.assertEqual(
                 board.load_attestation(path)["physical_board_id"], "simulated-gate-fixture"
             )
-            self.assertIn("etp_load_operator_profile", board.attestation_c_header(declaration))
+            header = board.attestation_c_header(declaration)
+            self.assertIn("etp_load_operator_profile", header)
+            self.assertIn('#define ETP_OPERATOR_BOARD_ID "simulated-parser-fixture"', header)
+            self.assertIn(
+                '#define ETP_OPERATOR_PROFILE_REFERENCE_SHA256 "'
+                + declaration["profile_sha256"]
+                + '"',
+                header,
+            )
             (root / "verification.txt").write_bytes(b"changed")
             with self.assertRaisesRegex(board.BoardError, "hash mismatch"):
                 board.load_attestation(path)

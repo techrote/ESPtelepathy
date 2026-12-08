@@ -57,6 +57,10 @@ static void profiles(void)
     assert(etp_board_validate_profile(&p) == ETP_HW_UNSUPPORTED_MODE);
     p = fixture(); p.hardware_id[2] = '-';
     assert(etp_board_validate_profile(&p) == ETP_HW_UNVERIFIED_BOARD);
+    p = fixture(); p.physical_board_id[1] = '"';
+    assert(etp_board_validate_profile(&p) == ETP_HW_UNVERIFIED_BOARD);
+    p = fixture(); p.profile_id[0] = 'x';
+    assert(etp_board_validate_profile(&p) == ETP_HW_UNSUPPORTED_MODE);
 }
 static void guards(void)
 {

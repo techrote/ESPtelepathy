@@ -282,6 +282,9 @@ def attestation_c_header(attestation: dict[str, Any]) -> str:
         '#include "etp_board.h"',
         "#include <string.h>",
         "#define ETP_OPERATOR_PROFILE_PRESENT 1",
+        f"#define ETP_OPERATOR_BOARD_ID {json.dumps(attestation['board_id'])}",
+        "#define ETP_OPERATOR_PROFILE_REFERENCE_SHA256 "
+        + json.dumps(attestation["profile_sha256"]),
         "static inline void etp_load_operator_profile(etp_board_profile_t *profile)",
         "{",
         "    etp_board_reference(profile);",

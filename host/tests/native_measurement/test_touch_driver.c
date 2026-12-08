@@ -11,9 +11,13 @@ static struct fake_channel channels[7];
 static touch_event_callbacks_t callbacks;
 static void *callback_context;
 static uint64_t now_us;
-static unsigned calls, fail_at, scans, proximity_scans, proximity_mask, read_modes[4];
+static unsigned calls, fail_at, delay_at, scans, proximity_scans, proximity_mask, read_modes[4];
 static bool scan_timeout, read_fail;
-static int tick(void) { ++calls; return calls == fail_at ? ESP_FAIL : ESP_OK; }
+static int tick(void) {
+    ++calls;
+    if (calls == delay_at) now_us += 2000000;
+    return calls == fail_at ? ESP_FAIL : ESP_OK;
+}
 int64_t esp_timer_get_time(void) { return (int64_t)now_us; }
 esp_err_t touch_sensor_new_controller(const touch_sensor_config_t *config, touch_sensor_handle_t *out)
 {
@@ -79,7 +83,7 @@ static void reset(void)
 {
     memset(&sensor,0,sizeof(sensor)); memset(channels,0,sizeof(channels));
     memset(&callbacks,0,sizeof(callbacks)); memset(read_modes,0,sizeof(read_modes));
-    callback_context=NULL; calls=fail_at=scans=proximity_scans=proximity_mask=0;
+    callback_context=NULL; calls=fail_at=delay_at=scans=proximity_scans=proximity_mask=0;
     now_us=0; scan_timeout=read_fail=false;
 }
 static etp_board_profile_t board_fixture(void)
@@ -107,6 +111,14 @@ int main(void)
         assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_DRIVER_ERROR);
         assert(!sensor.allocated && !sensor.enabled && !receiver.opened);
         assert(!guard.armed);
+        for (unsigned i=0;i<7;++i) assert(!channels[i].allocated);
+    }
+    for (unsigned delay=12;delay<=13;++delay) {
+        reset(); delay_at=delay;
+        etp_touch_idf_t receiver={0}; etp_experiment_guard_t guard; arm(&guard,&profile);
+        assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_TIMEOUT);
+        assert(calls==delay && !guard.armed && !sensor.allocated && !sensor.enabled);
+        assert(!receiver.opened);
         for (unsigned i=0;i<7;++i) assert(!channels[i].allocated);
     }
     reset();
