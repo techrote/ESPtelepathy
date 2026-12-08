@@ -98,6 +98,7 @@ etp_hw_status_t etp_touch_idf_open(etp_touch_idf_t *receiver,
 fail:
     receiver->last_driver_error = error;
     etp_touch_idf_close(receiver);
+    etp_experiment_abort(guard);
     return ETP_HW_DRIVER_ERROR;
 }
 static void read_mode(etp_touch_idf_t *receiver, size_t index, etp_touch_sample_t *sample,
@@ -160,6 +161,11 @@ etp_hw_status_t etp_touch_idf_scan(etp_touch_idf_t *receiver,
     }
     ++receiver->scan_index;
     if (read_failed && status == ETP_HW_OK) status = ETP_HW_DRIVER_ERROR;
-    if (status != ETP_HW_OK) etp_touch_idf_close(receiver);
+    if (status != ETP_HW_OK) {
+        etp_touch_idf_close(receiver);
+        /* A driver failure cannot silently reopen under the same operator arm.
+         * Preserve an already expired guard's original stop reason. */
+        if (guard->armed) etp_experiment_abort(guard);
+    }
     return status;
 }

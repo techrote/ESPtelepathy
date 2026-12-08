@@ -1,0 +1,23 @@
+{
+  "environment": {
+    "ambient": "",
+    "nearby_objects": "",
+    "power": "",
+    "surface": ""
+  },
+  "exclusions": [],
+  "fixture": {
+    "id": "",
+    "neighbour_present": false,
+    "observed_led_state": "unknown",
+    "placement": ""
+  },
+  "notes": "",
+  "operator": "",
+  "protocol": {
+    "id": "stock-passive-baseline-v1",
+    "version": 1
+  },
+  "schema": "esptelepathy.capture-plan",
+  "schema_version": 1
+}

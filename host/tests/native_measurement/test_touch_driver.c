@@ -106,6 +106,7 @@ int main(void)
         etp_touch_idf_t receiver={0}; etp_experiment_guard_t guard; arm(&guard,&profile);
         assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_DRIVER_ERROR);
         assert(!sensor.allocated && !sensor.enabled && !receiver.opened);
+        assert(!guard.armed);
         for (unsigned i=0;i<7;++i) assert(!channels[i].allocated);
     }
     reset();
@@ -135,12 +136,14 @@ int main(void)
     scan_timeout=true;
     assert(etp_touch_idf_scan(&receiver,&guard,now_us,sample,7,&count)==ETP_HW_TIMEOUT);
     assert(count==7 && !receiver.opened && !sensor.allocated);
+    assert(!guard.armed);
     for (unsigned i=0;i<7;++i) assert(!sample[i].valid && sample[i].available==0);
     reset(); memset(&receiver,0,sizeof(receiver)); arm(&guard,&profile);
     assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_OK);
     read_fail=true;
     assert(etp_touch_idf_scan(&receiver,&guard,now_us,sample,7,&count)==ETP_HW_DRIVER_ERROR);
     assert(!sensor.allocated && count==7);
+    assert(!guard.armed);
     reset(); memset(&receiver,0,sizeof(receiver)); arm(&guard,&profile);
     assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_OK);
     etp_experiment_abort(&guard);
