@@ -42,9 +42,32 @@ justified by a requested interval.
 The default whole scan period is 1,000,000 µs to fit the initial transport plan.
 The portable validator admits 10,000–1,000,000 µs for later independently qualified
 transports; admission is not a throughput measurement. Other defaults are channel
-mask `0xfe`, charge count 128, inter-measurement interval 32 µs, driver timeout
-20 ms, charge speed 3, three retained-invalid warmup scans, and no filtering,
+mask `0xfe`, charge count 128, hardware FSM interval 32 µs, whole-scan driver
+timeout 100 ms, per-channel hardware measurement timeout 20,000 µs, charge speed 3,
+three retained-invalid warmup scans, and no filtering,
 denoise or proximity accumulation.
+
+The pinned SDK's one-shot implementation explicitly loops over registered channels
+and polls measurement completion with `vTaskDelay(1)`. With the SDK's default
+100 Hz FreeRTOS tick, seven channels can incur approximately 70 ms of polling
+latency. The hardware's 32 µs FSM interval is therefore not an actual inter-channel
+timestamp. The earlier 20 ms whole-scan default was corrected after source review.
+Record the actual RTOS tick period and scan start/end bounds; faster sampling is
+unqualified until those measurements and transport budgets support it. Three
+warmup scans are a declared exclusion policy, not a measured settling guarantee.
+
+The same SDK can return `ESP_OK` after its per-channel hardware timeout handler
+forces a measurement to finish. The adapter consequently registers `on_timeout`
+unconditionally, including when proximity is disabled. `hardware_timeout_mask`
+preserves the affected channel bits. All records in that shared scan window are
+invalid with `measurement_timeout`, raw values remain retained, and acquisition
+stops. `driver_error` retains the actual SDK return/read error, which can be zero
+in this hardware-timeout case; API success is not a validity test.
+
+These behaviors are visible in the pinned
+[common one-shot implementation](https://github.com/espressif/esp-idf/blob/v6.1/components/esp_driver_touch_sens/common/touch_sens_common.c),
+[V2 interrupt handler](https://github.com/espressif/esp-idf/blob/v6.1/components/esp_driver_touch_sens/hw_ver2/touch_version_specific.c)
+and [FreeRTOS default](https://github.com/espressif/esp-idf/blob/v6.1/components/freertos/Kconfig).
 
 The IDF v6.1 sample preset uses 0.5 V and 2.2 V charge limits and initial low
 charge state. Driver defaults also define idle ground connection, self-bias and
@@ -94,8 +117,9 @@ Specific risk checks include:
 - Fixed duration, lease expiry, time regression, timestamp overflow and abort;
   failure cannot silently reopen under the same arm.
 - Raw warmup, unavailable modes, read/scan failure and shared acquisition windows.
-- Thirteen IDF setup failure positions with allocation cleanup; fresh proximity
-  completion only, timeout cleanup and aborted acquisition.
+- Thirteen IDF setup failure positions with allocation cleanup; pre/post-enable
+  lease expiry, fresh proximity completion only, hardware timeout despite API
+  success, whole-scan timeout cleanup and aborted acquisition.
 - C/Python equivalence for nine frame families and five code families, strict
   brightness, PRBS period/balance, Hadamard orthogonality and code identity.
 - Reproducible reseating order and campaign hashes, equal-load controls,

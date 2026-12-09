@@ -12,7 +12,7 @@ static touch_event_callbacks_t callbacks;
 static void *callback_context;
 static uint64_t now_us;
 static unsigned calls, fail_at, delay_at, scans, proximity_scans, proximity_mask, read_modes[4];
-static bool scan_timeout, read_fail;
+static bool scan_timeout, read_fail, hardware_timeout;
 static int tick(void) {
     ++calls;
     if (calls == delay_at) now_us += 2000000;
@@ -23,6 +23,7 @@ esp_err_t touch_sensor_new_controller(const touch_sensor_config_t *config, touch
 {
     if (tick() != ESP_OK) return ESP_FAIL;
     assert(!sensor.allocated && config->sample_cfg_num == 1 && config->sample_cfg->charge_times == 128);
+    assert(config->max_meas_time_us == 20000);
     sensor.allocated = true; *out = &sensor; return ESP_OK;
 }
 esp_err_t touch_sensor_del_controller(touch_sensor_handle_t handle)
@@ -63,8 +64,15 @@ esp_err_t touch_sensor_disable(touch_sensor_handle_t handle)
 { handle->enabled = false; return ESP_OK; }
 esp_err_t touch_sensor_trigger_oneshot_scanning(touch_sensor_handle_t handle, int timeout)
 {
-    assert(handle->enabled && timeout == 20); ++scans; now_us += 50;
+    assert(handle->enabled && timeout == 100); ++scans; now_us += 50;
     if (scan_timeout) return ESP_ERR_TIMEOUT;
+    if (hardware_timeout) {
+        assert(callbacks.on_timeout != NULL);
+        const touch_timeout_event_data_t event = {.chan_id=3};
+        callbacks.on_timeout(handle,&event,callback_context);
+        /* This is the SDK behavior under test: API success is not sample validity. */
+        return ESP_OK;
+    }
     if (callbacks.on_proximity_meas_done && scans % proximity_scans == 0) {
         for (int id=1;id<=7;++id) if (proximity_mask & (1U<<id)) {
             touch_prox_done_event_data_t event = {.chan_id=id};
@@ -84,7 +92,7 @@ static void reset(void)
     memset(&sensor,0,sizeof(sensor)); memset(channels,0,sizeof(channels));
     memset(&callbacks,0,sizeof(callbacks)); memset(read_modes,0,sizeof(read_modes));
     callback_context=NULL; calls=fail_at=delay_at=scans=proximity_scans=proximity_mask=0;
-    now_us=0; scan_timeout=read_fail=false;
+    now_us=0; scan_timeout=read_fail=hardware_timeout=false;
 }
 static etp_board_profile_t board_fixture(void)
 {
@@ -156,6 +164,17 @@ int main(void)
     assert(etp_touch_idf_scan(&receiver,&guard,now_us,sample,7,&count)==ETP_HW_DRIVER_ERROR);
     assert(!sensor.allocated && count==7);
     assert(!guard.armed);
+    reset(); memset(&receiver,0,sizeof(receiver)); arm(&guard,&profile);
+    etp_touch_default_config(&config); /* No proximity: timeout callback still required. */
+    assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_OK);
+    hardware_timeout=true;
+    assert(etp_touch_idf_scan(&receiver,&guard,now_us,sample,7,&count)==ETP_HW_TIMEOUT);
+    assert(count==7 && !receiver.opened && !sensor.allocated && !guard.armed);
+    for (unsigned i=0;i<7;++i) {
+        assert(!sample[i].valid && sample[i].hardware_timeout_mask==(1U<<3));
+        assert(sample[i].reason==ETP_TOUCH_MEASUREMENT_TIMEOUT);
+        assert(sample[i].driver_error==ESP_OK && (sample[i].available & ETP_TOUCH_RAW_AVAILABLE));
+    }
     reset(); memset(&receiver,0,sizeof(receiver)); arm(&guard,&profile);
     assert(etp_touch_idf_open(&receiver,&profile,&config,&guard)==ETP_HW_OK);
     etp_experiment_abort(&guard);

@@ -1,6 +1,18 @@
 #include "etp_touch_idf.h"
 #include "esp_timer.h"
 #include <string.h>
+static bool on_measurement_timeout(touch_sensor_handle_t controller,
+                                   const touch_timeout_event_data_t *event, void *user)
+{
+    (void)controller;
+    etp_touch_idf_t *receiver = user;
+    if (event->chan_id >= 1 && event->chan_id <= ETP_TOUCH_MAX_CHANNELS) {
+        portENTER_CRITICAL_ISR(&receiver->proximity_lock);
+        receiver->hardware_timeout_mask |= (uint16_t)(1U << event->chan_id);
+        portEXIT_CRITICAL_ISR(&receiver->proximity_lock);
+    }
+    return false;
+}
 static bool on_proximity_done(touch_sensor_handle_t controller,
                               const touch_prox_done_event_data_t *event, void *user)
 {
@@ -50,7 +62,7 @@ etp_hw_status_t etp_touch_idf_open(etp_touch_idf_t *receiver,
         config->charge_times, TOUCH_VOLT_LIM_L_0V5, TOUCH_VOLT_LIM_H_2V2);
     touch_sensor_config_t sensor_cfg = TOUCH_SENSOR_DEFAULT_BASIC_CONFIG(1, &sample_cfg);
     sensor_cfg.meas_interval_us = (float)config->meas_interval_us;
-    sensor_cfg.max_meas_time_us = (uint32_t)config->timeout_ms * 1000U;
+    sensor_cfg.max_meas_time_us = ETP_TOUCH_HW_MEASUREMENT_TIMEOUT_US;
     esp_err_t error = touch_sensor_new_controller(&sensor_cfg, &receiver->controller);
     if (error != ESP_OK) goto fail;
     const touch_channel_config_t channel_cfg = {
@@ -86,10 +98,15 @@ etp_hw_status_t etp_touch_idf_open(etp_touch_idf_t *receiver,
                 proximity_cfg.proximity_chan[index++] = receiver->channel[i];
         error = touch_sensor_config_proximity_sensing(receiver->controller, &proximity_cfg);
         if (error != ESP_OK) goto fail;
-        const touch_event_callbacks_t callbacks = {.on_proximity_meas_done = on_proximity_done};
-        error = touch_sensor_register_callbacks(receiver->controller, &callbacks, receiver);
-        if (error != ESP_OK) goto fail;
     }
+    /* IDF v6.1 can return ESP_OK after a per-channel hardware timeout. The
+     * timeout callback is required even when proximity sensing is disabled. */
+    const touch_event_callbacks_t callbacks = {
+        .on_timeout = on_measurement_timeout,
+        .on_proximity_meas_done = config->proximity_mask != 0 ? on_proximity_done : NULL
+    };
+    error = touch_sensor_register_callbacks(receiver->controller, &callbacks, receiver);
+    if (error != ESP_OK) goto fail;
     /* Setup must not let a delayed driver call outlive the operator lease. */
     status = etp_experiment_poll(guard, (uint64_t)esp_timer_get_time());
     if (status != ETP_HW_OK) {
@@ -132,6 +149,7 @@ etp_hw_status_t etp_touch_idf_scan(etp_touch_idf_t *receiver,
     if (status != ETP_HW_OK) { etp_touch_idf_close(receiver); return status; }
     portENTER_CRITICAL(&receiver->proximity_lock);
     receiver->proximity_ready_mask = 0;
+    receiver->hardware_timeout_mask = 0;
     portEXIT_CRITICAL(&receiver->proximity_lock);
     esp_err_t error = touch_sensor_trigger_oneshot_scanning(receiver->controller,
                                                             receiver->config.timeout_ms);
@@ -143,13 +161,16 @@ etp_hw_status_t etp_touch_idf_scan(etp_touch_idf_t *receiver,
     if (guard_status != ETP_HW_OK) status = guard_status;
     portENTER_CRITICAL(&receiver->proximity_lock);
     uint16_t proximity_ready = receiver->proximity_ready_mask;
+    uint16_t hardware_timeout = receiver->hardware_timeout_mask;
     portEXIT_CRITICAL(&receiver->proximity_lock);
+    if (hardware_timeout != 0 && status == ETP_HW_OK) status = ETP_HW_TIMEOUT;
     bool read_failed = false;
     for (size_t i = 0; i < receiver->channel_count; ++i) {
         etp_touch_sample_t *sample = &samples[i];
         etp_touch_sample_begin(sample, receiver->channel_id[i], &receiver->config,
                                receiver->scan_index, scheduled_us, start_us);
         sample->driver_error = error;
+        sample->hardware_timeout_mask = hardware_timeout;
         if (error == ESP_OK) {
             read_mode(receiver, i, sample, TOUCH_CHAN_DATA_TYPE_RAW,
                       ETP_TOUCH_RAW_AVAILABLE, &sample->raw);

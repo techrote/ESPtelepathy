@@ -108,6 +108,14 @@ The envelope timestamp or UART arrival time is not a substitute for that window.
 Later code analysis must reject windows that straddle a symbol transition or
 whose alignment uncertainty is too large.
 
+The whole-scan timeout is 100 ms and the per-channel hardware timeout is 20 ms.
+The pinned SDK polls individual channels at RTOS tick boundaries, so a seven-channel
+window can be tens of milliseconds even when its hardware FSM interval is 32 µs.
+Inspect actual windows instead of treating the configuration interval as timing
+ground truth. A nonzero `hardware_timeout_mask` invalidates the entire scan with
+reason `measurement_timeout`, even if the SDK function returned success. Such a
+run must be retained and diagnosed, not repaired with a wider unverified timeout.
+
 ## Repeat and introduce controls in order
 
 Repeat the baseline with complete removal/reseating, with separate session IDs.

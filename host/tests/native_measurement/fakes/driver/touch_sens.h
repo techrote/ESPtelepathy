@@ -31,7 +31,9 @@ typedef struct { int enabled; } touch_sensor_filter_config_t;
 typedef struct { int charge_speed; int init_charge_volt; int ref_cap; int resolution; } touch_denoise_chan_config_t;
 typedef struct { touch_channel_handle_t proximity_chan[3]; uint32_t scan_times; } touch_proximity_config_t;
 typedef struct { int chan_id; } touch_prox_done_event_data_t;
+typedef struct { int chan_id; } touch_timeout_event_data_t;
 typedef struct {
+    bool (*on_timeout)(touch_sensor_handle_t, const touch_timeout_event_data_t *, void *);
     bool (*on_proximity_meas_done)(touch_sensor_handle_t, const touch_prox_done_event_data_t *, void *);
 } touch_event_callbacks_t;
 typedef enum {

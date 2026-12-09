@@ -19,6 +19,7 @@ typedef struct {
     bool enabled;
     bool opened;
     uint16_t proximity_ready_mask;
+    uint16_t hardware_timeout_mask;
     portMUX_TYPE proximity_lock;
 } etp_touch_idf_t;
 etp_hw_status_t etp_touch_idf_open(etp_touch_idf_t *receiver,
