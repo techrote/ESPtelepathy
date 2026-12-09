@@ -70,6 +70,16 @@ def result_summary(value: dict) -> dict:
     }
 
 
+def require_no_pose(name: str, value: dict) -> None:
+    """A negative control must withhold both a transform and a graph edge."""
+    require(
+        value["observation"]["status"] != "accepted"
+        and value["observation"]["transform"] is None
+        and value["topology"]["counts"]["accepted"] == 0,
+        f"negative control admitted a pose or topology edge: {name}",
+    )
+
+
 def qualify(output: Path, *, rebuild_models: bool = True) -> dict:
     output.mkdir(parents=True, exist_ok=False)
     report = {
@@ -109,19 +119,16 @@ def qualify(output: Path, *, rebuild_models: bool = True) -> dict:
             **result_summary(value),
             "replay_verified": verified["verified"],
         }
-        if name in {
-            "no-neighbour",
-            "total-load-only",
-            "orientation-alias",
-            "all-channels-missing",
-            "high-noise",
-            "unsupported-offset",
-            "board-fingerprint",
-        }:
+        if name in {"aligned", "rotated", "offset", "radio-active"}:
             require(
-                value["observation"]["status"] != "accepted",
-                f"predeclared negative control unexpectedly accepted: {name}",
+                value["observation"]["status"] == "accepted"
+                and value["observation"]["transform"] == value["response"]["truth"]["transform"],
+                f"positive control failed its independent fixture transform: {name}",
             )
+        else:
+            # This includes the common-ground/no-neighbour counterexample:
+            # code correlation alone cannot qualify a pose or an edge.
+            require_no_pose(name, value)
     original = output / "controls/aligned/dataset"
     manifest, _, schedule, _ = read_validated_dataset(original)
     original_value = json.loads((original.parent / "result.json").read_text(encoding="utf-8"))
@@ -142,6 +149,7 @@ def qualify(output: Path, *, rebuild_models: bool = True) -> dict:
                 slot["modes"] = modes
         else:
             metadata["fixture"]["truth"]["transform"]["quarter_turns"] = 2
+            metadata["fixture"]["truth"]["quarter_turns"] = 2
         folder = output / "controls" / name
         folder.mkdir(parents=True)
         create_dataset(
@@ -158,7 +166,7 @@ def qualify(output: Path, *, rebuild_models: bool = True) -> dict:
             "replay_verified": replay_demonstration(folder)["verified"],
         }
         if name == "wrong-code":
-            require(value["observation"]["status"] != "accepted", "wrong-code control accepted")
+            require_no_pose(name, value)
         else:
             require(
                 value["observation"] == original_value["observation"],
