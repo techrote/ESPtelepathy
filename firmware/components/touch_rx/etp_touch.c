@@ -11,7 +11,7 @@ void etp_touch_default_config(etp_touch_config_t *config)
     if (config == NULL) return;
     *config = (etp_touch_config_t){
         .channel_mask = 0xfe, .sample_period_us = 1000000, .charge_times = 128,
-        .meas_interval_us = 32, .timeout_ms = 20, .charge_speed = 3, .warmup_scans = 3
+        .meas_interval_us = 32, .timeout_ms = 100, .charge_speed = 3, .warmup_scans = 3
     };
 }
 etp_hw_status_t etp_touch_validate(const etp_board_profile_t *profile,
@@ -53,7 +53,8 @@ void etp_touch_sample_finish(etp_touch_sample_t *sample, const etp_touch_config_
     if (sample == NULL || config == NULL) return;
     sample->scan_end_us = scan_end_us;
     sample->valid = false;
-    if (scan_status == ETP_HW_ABORTED || scan_status == ETP_HW_NOT_ARMED)
+    if (sample->hardware_timeout_mask != 0) sample->reason = ETP_TOUCH_MEASUREMENT_TIMEOUT;
+    else if (scan_status == ETP_HW_ABORTED || scan_status == ETP_HW_NOT_ARMED)
         sample->reason = ETP_TOUCH_ABORTED;
     else if (scan_status == ETP_HW_TIMEOUT) sample->reason = ETP_TOUCH_SCAN_TIMEOUT;
     else if (scan_status != ETP_HW_OK || sample->driver_error != 0 ||
@@ -68,7 +69,8 @@ void etp_touch_sample_finish(etp_touch_sample_t *sample, const etp_touch_config_
 const char *etp_touch_reason_name(etp_touch_reason_t reason)
 {
     static const char *const names[] = {
-        "ok", "warmup", "read_failed", "scan_timeout", "late", "aborted"
+        "ok", "warmup", "read_failed", "scan_timeout", "late", "aborted",
+        "measurement_timeout"
     };
     return (unsigned)reason < sizeof(names) / sizeof(names[0]) ? names[reason] : "invalid_reason";
 }

@@ -16,6 +16,8 @@ SCOPES = ("session", "pair", "board", "environment")
 
 def pose_label(truth: dict) -> str:
     """Independent fixture labels only, never called by predictive feature extraction."""
+    if not isinstance(truth, dict):
+        raise ValueError("truth must be an object")
     if truth.get("presence") is False:
         if truth.get("transform") is not None:
             raise ValueError("absent truth cannot carry a transform")
@@ -27,13 +29,13 @@ def pose_label(truth: dict) -> str:
         raise ValueError("truth transform needs dx, dy, quarter_turns")
     if any(not finite_number(transform[k]) or abs(transform[k]) > 32 for k in ("dx", "dy")):
         raise ValueError("truth translation must be finite and bounded")
-    if isinstance(transform["quarter_turns"], bool) or transform["quarter_turns"] not in (0, 1, 2, 3):
+    if type(transform["quarter_turns"]) is not int or transform["quarter_turns"] not in (0, 1, 2, 3):
         raise ValueError("truth supports non-mirrored quarter turns only")
     return json.dumps({"dx": float(transform["dx"]), "dy": float(transform["dy"]), "quarter_turns": transform["quarter_turns"]}, sort_keys=True, separators=(",", ":"))
 
 
 def validate_sample(sample: dict) -> dict:
-    if not isinstance(sample, dict) or sample.get("schema") != "esptelepathy.response_sample" or sample.get("schema_version") != 1:
+    if not isinstance(sample, dict) or sample.get("schema") != "esptelepathy.response_sample" or type(sample.get("schema_version")) is not int or sample.get("schema_version") != 1:
         raise ValueError("unsupported response sample schema")
     if sample.get("evidence") not in ("derived", "simulated"):
         raise ValueError("response must be measured-derived or simulated")
@@ -42,12 +44,12 @@ def validate_sample(sample: dict) -> dict:
     names, values = sample.get("feature_names"), sample.get("features")
     if not isinstance(names, list) or not isinstance(values, list) or not 1 <= len(names) <= MAX_FEATURES or len(names) != len(values):
         raise ValueError("bounded response feature vector invalid")
-    if len(set(names)) != len(names) or any(not isinstance(name, str) or not re.fullmatch(r"coupling\.ch(?:[1-9]|1[0-4])\.mode[0-7]", name) for name in names):
+    if any(not isinstance(name, str) or not re.fullmatch(r"coupling\.ch(?:[1-9]|1[0-4])\.mode[0-7]", name) for name in names) or len(set(names)) != len(names):
         raise ValueError("features must be touch/code coefficients, not IDs or truth")
     if any(v is not None and not finite_number(v) for v in values):
         raise ValueError("non-finite response feature")
     hashes = sample.get("source_hashes", [])
-    if not hashes or any(not isinstance(h, str) or not re.fullmatch(r"[0-9a-f]{64}", h) for h in hashes):
+    if not isinstance(hashes, list) or not hashes or any(not isinstance(h, str) or not re.fullmatch(r"[0-9a-f]{64}", h) for h in hashes):
         raise ValueError("response source hashes required")
     metadata = sample.get("metadata", {})
     if any(not isinstance(metadata.get(k), str) or not metadata[k] for k in ("session_id", "run_id", "environment")):

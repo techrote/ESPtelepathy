@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes as ct
 import dataclasses
 import itertools
+import json
 import random
 import shutil
 import struct
@@ -39,6 +40,16 @@ SENDER = int.from_bytes(MAC, "big")
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def golden_vectors():
+    value = json.loads((ROOT / "host/tests/fixtures/espnow-v1-golden.json").read_text())
+    for vector in value["vectors"]:
+        message = Message(vector["kind"], int(vector["sender_id_hex"], 16),
+                          int(vector["boot_id_hex"], 16), vector["seq"],
+                          vector["capabilities"], vector["sender_t_us"],
+                          vector["evidence"], bytes.fromhex(vector["payload_hex"]))
+        yield message, bytes.fromhex(vector["packet_hex"])
+
+
 def hello(seq=0, boot=0x1020304050607080, time=100):
     return Message(HELLO, SENDER, boot, seq, 1, time, "simulated", hello_payload("sim-a"))
 
@@ -53,6 +64,14 @@ def edge(source="sim-a", target="sim-b", dx=8, dy=0, q=0, **changes):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_frozen_all_kind_vectors(self):
+        kinds = set()
+        for message, packet in golden_vectors():
+            kinds.add(message.kind)
+            self.assertEqual(encode_message(message), packet)
+            self.assertEqual(decode_message(packet), message)
+        self.assertEqual(kinds, {1, 2, 3, 4, 5})
+
     def test_golden_identity(self):
         packet = encode_message(hello(seq=0xFFFFFFFE))
         self.assertEqual(packet[:44].hex(), "455450310101020000000200000000011020304050607080fffffffe00000001000000000000006400140000")
@@ -139,10 +158,28 @@ class ProtocolTests(unittest.TestCase):
     def test_observation_time_mapping_and_expiry(self):
         payload = OBSERVATION_BODY.pack(SENDER + 1, -2048, 0, 1, 1, 30000, 1000, b"\x12" * 32, 500)
         message = dataclasses.replace(hello(), kind=OBSERVATION, payload=payload)
-        live = observation_from_message(message, source="sim-a", target="sim-b", local_observed_us=1000, now_us=2000)
+        identities = {SENDER: "sim-a", SENDER + 1: "sim-b"}
+        live = observation_from_message(message, identities=identities, local_observed_us=1000, now_us=2000, clock_scope="replay")
         self.assertEqual(live["status"], "accepted")
-        stale = observation_from_message(message, source="sim-a", target="sim-b", local_observed_us=1000, now_us=1000500)
+        self.assertEqual((live["source"], live["target"]), ("sim-a", "sim-b"))
+        self.assertEqual(live["support"]["radio_target_id"], f"{SENDER + 1:012x}")
+        self.assertEqual(live["support"]["radio_boot_id"], "1020304050607080")
+        self.assertFalse(live["support"]["authenticated"])
+        stale = observation_from_message(message, identities=identities, local_observed_us=1000, now_us=1000500, clock_scope="replay")
         self.assertEqual((stale["status"], stale["transform"]), ("unknown", None))
+
+    def test_observation_cannot_relabel_payload_target_or_hide_identity(self):
+        payload = OBSERVATION_BODY.pack(SENDER + 1, -2048, 0, 1, 1, 30000, 1000, b"\x12" * 32, 500)
+        message = dataclasses.replace(hello(), kind=OBSERVATION, payload=payload)
+        for identities in ({SENDER: "sim-a", SENDER + 2: "sim-c"},
+                           {SENDER: "same", SENDER + 1: "same"},
+                           {True: "sim-a", SENDER + 1: "sim-b"},
+                           {SENDER: "sim-a", SENDER + 1: "invalid label"}):
+            with self.subTest(identities=identities), self.assertRaises(ValueError):
+                observation_from_message(message, identities=identities, local_observed_us=1000, now_us=2000, clock_scope="replay")
+        with self.assertRaises(ValueError):
+            observation_from_message(message, identities={SENDER: "a", SENDER + 1: "b"},
+                                     local_observed_us=1000, now_us=2000, clock_scope=None)
 
 
 class SchedulerTests(unittest.TestCase):
@@ -154,6 +191,19 @@ class SchedulerTests(unittest.TestCase):
         for peer in scheduler.plan.peers:
             self.assertTrue(scheduler.acknowledge(peer, experiment_id=11, now_us=100))
         scheduler.arm(101)
+
+    def test_malformed_clock_values_never_authorize_timing(self):
+        mapping = ClockMap(0, 100, 1_000_000)
+        for now in (float("nan"), -1, True, 2**64):
+            with self.subTest(now=now), self.assertRaises(ValueError):
+                mapping.local(100_000, now_us=now, guard_us=5000)
+            with self.assertRaises(ValueError):
+                self.scheduler().acknowledge(SENDER, experiment_id=11, now_us=now)
+        scheduler = self.scheduler()
+        self.arm(scheduler)
+        with self.assertRaises(ValueError):
+            scheduler.state(100_000, radio_off_confirmed=1)
+        self.assertTrue(scheduler.state(100_000, radio_off_confirmed=True)["probe_allowed"])
 
     def test_ack_loss_collision_and_late_ack_refuse(self):
         scheduler = self.scheduler()
@@ -274,6 +324,49 @@ class TopologyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tracker.snapshot(400)
 
+    def test_tracker_retains_detached_input_and_output_provenance(self):
+        tracker = TopologyTracker()
+        value = edge()
+        tracker.update(value, now_us=200)
+        value["transform"]["dy"] = 2
+        value["support"]["source_hashes"][0] = "b" * 64
+        first = tracker.snapshot(201)
+        self.assertEqual(first["accepted"][0]["transform"]["dy"], 0)
+        self.assertEqual(first["accepted"][0]["support"]["source_hashes"], ["a" * 64])
+        first["accepted"][0]["support"]["source_hashes"][0] = "c" * 64
+        first["history"][0]["event"] = "mutated"
+        second = tracker.snapshot(202)
+        self.assertEqual(second["accepted"][0]["support"]["source_hashes"], ["a" * 64])
+        self.assertEqual(second["history"][0]["event"], "accepted")
+
+    def test_future_observation_never_activates_later(self):
+        tracker = TopologyTracker(nodes=("sim-a", "sim-b"))
+        self.assertFalse(tracker.update(edge(t_us=500), now_us=200))
+        self.assertEqual(tracker.snapshot(600)["accepted"], [])
+        self.assertTrue(tracker.update(edge(t_us=700), now_us=700))
+        self.assertEqual(len(tracker.snapshot(701)["accepted"]), 1)
+        with self.assertRaises(ValueError):
+            tracker.snapshot(float("nan"))
+        self.assertEqual(len(tracker.snapshot(702)["accepted"]), 1)
+
+    def test_provenance_allocation_and_explicit_clock_bounds(self):
+        for extra in ("x" * 32769, [0] * 1025, {"n": 2**1000}, float("inf")):
+            value = edge()
+            value["support"]["extra"] = extra
+            self.assertEqual(solve_topology([value], now_us=200)["accepted"], [])
+        nested = edge()
+        nested["support"]["loop"] = nested
+        self.assertEqual(solve_topology([nested], now_us=200)["accepted"], [])
+        malformed_identity = edge()
+        malformed_identity["source"] = malformed_identity
+        rejected = solve_topology([malformed_identity], now_us=200)
+        self.assertIsNone(rejected["rejected"][0]["source"])
+        json.dumps(rejected)  # Malformed references must not escape into output.
+        value = edge()
+        value["support"].pop("clock_scope")
+        with self.assertRaises(ValueError):
+            solve_topology([value], now_us=200, clock_scope=None)
+
     def test_capacity(self):
         with self.assertRaises(ValueError):
             solve_topology([edge()] * 129, now_us=200)
@@ -346,12 +439,8 @@ class PortableCTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_golden_codec_all_kinds_and_malformed_bytes(self):
-        messages = [hello(seq=0xFFFFFFFE),
-                    dataclasses.replace(hello(seq=2), kind=ANNOUNCE, payload=ANNOUNCE_BODY.pack(7, 1000000, 20000, 5000, 200, SENDER, 0, 2, 3, 0, 991)),
-                    dataclasses.replace(hello(seq=3), kind=ACK, payload=ACK_BODY.pack(7, 12, 1, 1002000, 200)),
-                    dataclasses.replace(hello(seq=4), kind=OBSERVATION, payload=OBSERVATION_BODY.pack(SENDER + 1, -2048, 512, 3, 1, 30000, 1000, b"\x12" * 32, 100))]
-        for message in messages:
-            packet = encode_message(message)
+        for message, packet in golden_vectors():
+            self.assertEqual(encode_message(message), packet)
             output = CMessage()
             self.assertEqual(self.lib.etp_link_decode(packet, len(packet), ct.byref(output)), 0)
             encoded, length = ct.create_string_buffer(112), ct.c_size_t()

@@ -57,6 +57,10 @@ static void profiles(void)
     assert(etp_board_validate_profile(&p) == ETP_HW_UNSUPPORTED_MODE);
     p = fixture(); p.hardware_id[2] = '-';
     assert(etp_board_validate_profile(&p) == ETP_HW_UNVERIFIED_BOARD);
+    p = fixture(); p.physical_board_id[1] = '"';
+    assert(etp_board_validate_profile(&p) == ETP_HW_UNVERIFIED_BOARD);
+    p = fixture(); p.profile_id[0] = 'x';
+    assert(etp_board_validate_profile(&p) == ETP_HW_UNSUPPORTED_MODE);
 }
 static void guards(void)
 {
@@ -94,6 +98,7 @@ static void samples(void)
     etp_touch_config_t c;
     etp_touch_default_config(&c);
     assert(c.sample_period_us == 1000000);
+    assert(c.timeout_ms == 100 && ETP_TOUCH_HW_MEASUREMENT_TIMEOUT_US == 20000);
     etp_board_profile_t p;
     etp_board_reference(&p);
     assert(etp_touch_validate(&p,&c) == ETP_HW_UNVERIFIED_BOARD);

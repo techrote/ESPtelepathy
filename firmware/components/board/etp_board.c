@@ -6,7 +6,10 @@ static bool bounded_text(const char *text, size_t capacity)
     size_t n = 0;
     while (n < capacity && text[n] != '\0') {
         unsigned char ch = (unsigned char)text[n];
-        if (ch < 33 || ch > 126) return false;
+        const bool allowed = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                             (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' ||
+                             ch == ':' || ch == '-';
+        if (!allowed) return false;
         ++n;
     }
     return n > 0 && n < capacity;
@@ -60,6 +63,8 @@ etp_hw_status_t etp_board_validate_profile(const etp_board_profile_t *profile)
 {
     if (profile == NULL || !bounded_text(profile->profile_id, sizeof(profile->profile_id)))
         return ETP_HW_INVALID_ARGUMENT;
+    if (strcmp(profile->profile_id, ETP_REFERENCE_PROFILE_ID) != 0)
+        return ETP_HW_UNSUPPORTED_MODE;
     if (profile->stock_touch_mask != ETP_REFERENCE_TOUCH_MASK ||
         profile->stock_probe_mask != ETP_REFERENCE_PROBE_MASK ||
         profile->led_din_gpio != ETP_REFERENCE_LED_PIN ||

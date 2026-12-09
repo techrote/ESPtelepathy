@@ -21,10 +21,15 @@ def declared_gate_fixture() -> dict:
     """Invented in-memory parser input, never physical evidence or a firmware default."""
     value = board.attestation_template("simulated-parser-fixture")
     value.update(
-        evidence="measured", verification="verified", physical_board_id="simulated-gate-fixture",
-        hardware_id="02:00:00:00:00:01", actual_revision="simulated-test-only",
-        verification_file="verification.txt", verification_sha256="a" * 64,
-        operator="software-unit-test", pin_ownership_verified=True,
+        evidence="measured",
+        verification="verified",
+        physical_board_id="simulated-gate-fixture",
+        hardware_id="02:00:00:00:00:01",
+        actual_revision="simulated-test-only",
+        verification_file="verification.txt",
+        verification_sha256="a" * 64,
+        operator="software-unit-test",
+        pin_ownership_verified=True,
         verified_gpio=[1, 2, 3, 4, 5, 6, 7],
     )
     return value
@@ -50,8 +55,12 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(result["used_gpio"], [1, 7])
         self.assertFalse(result["physical_execution_authorized"])
         for change in (
-            {"runtime_mac": "02:00:00:00:00:02"}, {"touch": [8]}, {"touch": [33]},
-            {"post_frame_probe": True}, {"led": True}, {"probes": [33]},
+            {"runtime_mac": "02:00:00:00:00:02"},
+            {"touch": [8]},
+            {"touch": [33]},
+            {"post_frame_probe": True},
+            {"led": True},
+            {"probes": [33]},
         ):
             with self.subTest(change=change), self.assertRaises(board.BoardError):
                 board.authorize_claims(declaration, **change)
@@ -73,7 +82,8 @@ class BoardTests(unittest.TestCase):
         with self.assertRaises(board.BoardError):
             board.authorize_claims(declaration, led=True)
         declaration.update(
-            led_mapping_verified=True, led_polarity_verified=True,
+            led_mapping_verified=True,
+            led_polarity_verified=True,
             logical_to_physical=list(reversed(range(64))),
         )
         board.authorize_claims(declaration, led=True)
@@ -84,10 +94,14 @@ class BoardTests(unittest.TestCase):
     def test_bad_types_and_raised_limits_reject(self) -> None:
         baseline = declared_gate_fixture()
         for field, value in (
-            ("verified_gpio", [True]), ("led_max_component", 9),
-            ("led_max_total_rgb", 513), ("output_loads_checked", 1),
-            ("hardware_id", "bad"), ("evidence", "simulated"),
-            ("verification_sha256", "bad"), ("schema_version", True),
+            ("verified_gpio", [True]),
+            ("led_max_component", 9),
+            ("led_max_total_rgb", 513),
+            ("output_loads_checked", 1),
+            ("hardware_id", "bad"),
+            ("evidence", "simulated"),
+            ("verification_sha256", "bad"),
+            ("schema_version", True),
         ):
             test = copy.deepcopy(baseline)
             test[field] = value
@@ -104,8 +118,18 @@ class BoardTests(unittest.TestCase):
             declaration["verification_sha256"] = hashlib.sha256(proof).hexdigest()
             path = root / "test.json"
             path.write_text(json.dumps(declaration), encoding="utf-8")
-            self.assertEqual(board.load_attestation(path)["physical_board_id"], "simulated-gate-fixture")
-            self.assertIn("etp_load_operator_profile", board.attestation_c_header(declaration))
+            self.assertEqual(
+                board.load_attestation(path)["physical_board_id"], "simulated-gate-fixture"
+            )
+            header = board.attestation_c_header(declaration)
+            self.assertIn("etp_load_operator_profile", header)
+            self.assertIn('#define ETP_OPERATOR_BOARD_ID "simulated-parser-fixture"', header)
+            self.assertIn(
+                '#define ETP_OPERATOR_PROFILE_REFERENCE_SHA256 "'
+                + declaration["profile_sha256"]
+                + '"',
+                header,
+            )
             (root / "verification.txt").write_bytes(b"changed")
             with self.assertRaisesRegex(board.BoardError, "hash mismatch"):
                 board.load_attestation(path)
@@ -131,15 +155,26 @@ class MeasurementNativeTests(unittest.TestCase):
             temporary = Path(directory)
             subprocess.run(
                 [
-                    sys.executable, str(components / "board/generate_profile.py"),
-                    str(board.REFERENCE_PATH), str(temporary / "etp_reference_profile.h"),
+                    sys.executable,
+                    str(components / "board/generate_profile.py"),
+                    str(board.REFERENCE_PATH),
+                    str(temporary / "etp_reference_profile.h"),
                 ],
-                check=True, capture_output=True, text=True,
+                check=True,
+                capture_output=True,
+                text=True,
             )
             executable = temporary / "measurement-test"
             command = [
-                compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
-                "-fsanitize=undefined", "-I", str(temporary),
+                compiler,
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-pedantic",
+                "-fsanitize=undefined",
+                "-I",
+                str(temporary),
             ]
             for component in ("board", "experiment", "touch_rx"):
                 command.extend(["-I", str(components / component / "include")])
@@ -148,7 +183,9 @@ class MeasurementNativeTests(unittest.TestCase):
                     str(ROOT / "host/tests/native_measurement/test_measurement_core.c"),
                     str(components / "board/etp_board.c"),
                     str(components / "experiment/etp_experiment.c"),
-                    str(components / "touch_rx/etp_touch.c"), "-o", str(executable),
+                    str(components / "touch_rx/etp_touch.c"),
+                    "-o",
+                    str(executable),
                 ]
             )
             result = subprocess.run(command, capture_output=True, text=True)

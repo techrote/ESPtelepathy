@@ -214,23 +214,26 @@ def validate_record(record):
         )
         for key in ("physical_board_id", "hardware_id", "board_profile"):
             text(data[key], key)
+        for key in ("profile_sha256", "verification_sha256"):
+            if key in data:
+                sha256(data[key], key)
         choice(
             data["board_verification"],
             {"reference_only", "verified", "suspected_clone", "simulated"},
             "board verification",
         )
-        if evidence == "measured":
+        if evidence in {"measured", "derived"}:
             require(
                 data["board_verification"] != "simulated",
-                "measured session declares simulated board",
+                "measured/derived session declares simulated board",
             )
             require(
                 not data["physical_board_id"].lower().startswith(("sim-", "unassigned")),
-                "measured session needs assigned physical ID",
+                "measured/derived session needs assigned physical ID",
             )
             require(
                 not data["hardware_id"].lower().startswith("sim-"),
-                "measured session has simulated hardware",
+                "measured/derived session has simulated hardware",
             )
         firmware(data["firmware"])
         choice(data["role"], {"receiver", "emitter", "coordinator", "standalone"}, "role")
@@ -239,7 +242,24 @@ def validate_record(record):
             clock.get("unit") == "us" and clock.get("bits") == 64 and clock.get("scope") == "local",
             "clock must be local uint64 microseconds",
         )
-        obj(data["capabilities"])
+        capabilities = obj(data["capabilities"])
+        if "touch_channels" in capabilities:
+            channels = capabilities["touch_channels"]
+            require(
+                isinstance(channels, list) and 1 <= len(channels) <= 14,
+                "declared touch channels must be a bounded nonempty list",
+            )
+            for channel in channels:
+                integer(channel, "declared touch channel", 1, 14)
+            require(len(channels) == len(set(channels)), "duplicate declared touch channel")
+        if "touch_gpio_mask" in capabilities:
+            mask = integer(capabilities["touch_gpio_mask"], "touch GPIO mask", 1, 0x7FFE)
+            require(mask & 1 == 0, "GPIO0 is not a touch channel")
+            if "touch_channels" in capabilities:
+                require(
+                    mask == sum(1 << channel for channel in capabilities["touch_channels"]),
+                    "declared touch channel list/mask mismatch",
+                )
         for name, config in obj(data["configurations"]).items():
             text(name, "config ID")
             obj(config)
@@ -484,6 +504,25 @@ class CaptureState:
                 data["config_id"] in prev["identity"]["configurations"],
                 "unknown sample configuration",
             )
+            if family == "touch_sample":
+                capabilities = prev["identity"]["capabilities"]
+                if "touch_channels" in capabilities:
+                    require(
+                        data["channel"] in capabilities["touch_channels"],
+                        "sample channel absent from declared touch channels",
+                    )
+                if "touch_gpio_mask" in capabilities:
+                    require(
+                        capabilities["touch_gpio_mask"] & (1 << data["channel"]),
+                        "sample channel absent from declared touch mask",
+                    )
+                config = prev["identity"]["configurations"][data["config_id"]]
+                if "channel_mask" in config:
+                    mask = integer(config["channel_mask"], "configured channel mask", 1, 0x7FFE)
+                    require(
+                        mask & (1 << data["channel"]),
+                        "sample channel absent from configuration mask",
+                    )
         if family == "led_state":
             if "rgb" in data:
                 require(
@@ -516,11 +555,14 @@ class CaptureState:
         }
 
 
-def iter_capture(path, *, state=None):
+def iter_capture(path, *, state=None, expected_sha256=None):
     state = state if state is not None else CaptureState()
+    require(Path(path).is_file(), "capture must be a regular file")
+    digest = hashlib.sha256()
     with Path(path).open("rb") as stream:
         line_number = 0
         while line := stream.readline(MAX_LINE_BYTES + 1):
+            digest.update(line)
             line_number += 1
             try:
                 require(len(line) <= MAX_LINE_BYTES, "capture line exceeds bound")
@@ -531,6 +573,8 @@ def iter_capture(path, *, state=None):
                 raise CaptureError(f"{Path(path).name}:{line_number}: {exc}") from exc
             yield record
     require(state.records > 0, "empty capture")
+    if expected_sha256 is not None:
+        require(digest.hexdigest() == expected_sha256, "capture SHA-256 mismatch in parsed stream")
 
 
 def hash_file(path):
@@ -583,6 +627,10 @@ def validate_manifest(manifest):
         "unsupported manifest schema/version",
     )
     choice(manifest["evidence"], EVIDENCE, "manifest evidence")
+    require(
+        manifest["evidence"] != "derived",
+        "raw dataset cannot assert derived lineage; write a separate report from validated measured sources",
+    )
     uuid(manifest["run_id"], "manifest run ID")
     try:
         date = datetime.fromisoformat(
@@ -629,6 +677,19 @@ def validate_manifest(manifest):
     sha256(stimulus["sha256"])
     integer(stimulus["seed"], "stimulus seed", high=UINT32_MAX)
     require(isinstance(manifest["exclusions"], list), "exclusions must be list")
+    attachments = manifest.get("attachments", [])
+    require(isinstance(attachments, list) and len(attachments) <= 16, "invalid attachments")
+    names = {item["path"] for item in manifest["captures"]} | {
+        "manifest.json",
+        stimulus["schedule_file"],
+    }
+    for attachment in attachments:
+        obj(attachment, ("path", "bytes", "sha256"), "attachment")
+        text(attachment["path"], "attachment path", 256)
+        require(attachment["path"] not in names, "attachment path collision")
+        names.add(attachment["path"])
+        integer(attachment["bytes"], "attachment bytes", high=8 * 1024 * 1024)
+        sha256(attachment["sha256"])
     if manifest["evidence"] == "simulated":
         model = obj(
             manifest.get("simulation"), ("model", "seed", "assumptions"), "simulation provenance"
@@ -639,37 +700,53 @@ def validate_manifest(manifest):
             isinstance(model["assumptions"], list) and bool(model["assumptions"]),
             "simulation assumptions required",
         )
-    if manifest["evidence"] == "derived":
-        require(
-            isinstance(manifest.get("sources"), list) and bool(manifest["sources"]),
-            "derived needs measured sources",
-        )
-        for source in manifest["sources"]:
-            obj(source, ("evidence", "sha256"), "source")
-            require(source["evidence"] == "measured", "derived sources must be measured")
-            sha256(source["sha256"])
     return manifest
 
 
 def validate_dataset(directory):
     root = Path(directory)
     path = root / "manifest.json"
+    require(path.is_file(), "manifest must be a regular file")
     with path.open("rb") as stream:
-        manifest = validate_manifest(
-            strict_json(stream.read(MAX_MANIFEST_BYTES + 1), limit=MAX_MANIFEST_BYTES)
-        )
+        manifest_bytes = stream.read(MAX_MANIFEST_BYTES + 1)
+        manifest = validate_manifest(strict_json(manifest_bytes, limit=MAX_MANIFEST_BYTES))
+    require(
+        sum(item["bytes"] for item in manifest["captures"]) <= 128 * 1024 * 1024,
+        "raw dataset exceeds 128 MiB; split into bounded session bundles",
+    )
     schedule = safe_dataset_path(root, manifest["stimulus"]["schedule_file"])
     require(
-        hash_file(schedule) == manifest["stimulus"]["sha256"], "stimulus schedule hash mismatch"
+        schedule.is_file() and schedule.stat().st_size <= 2 * 1024 * 1024,
+        "schedule must be a regular file of at most 2 MiB",
     )
+    with schedule.open("rb") as stream:
+        schedule_bytes = stream.read(2 * 1024 * 1024 + 1)
+    require(
+        hashlib.sha256(schedule_bytes).hexdigest() == manifest["stimulus"]["sha256"],
+        "stimulus schedule hash mismatch",
+    )
+    schedule_rows = strict_json(schedule_bytes, limit=2 * 1024 * 1024)
+    require(
+        isinstance(schedule_rows, list) and all(isinstance(row, dict) for row in schedule_rows),
+        "schedule must be a bounded JSON array of stimulus objects",
+    )
+    for attachment in manifest.get("attachments", []):
+        attached = safe_dataset_path(root, attachment["path"])
+        require(attached.is_file(), "attachment must be a regular file")
+        require(attached.stat().st_size == attachment["bytes"], "attachment byte count mismatch")
+        require(hash_file(attached) == attachment["sha256"], "attachment SHA-256 mismatch")
     boards = {b["board_id"]: b for b in manifest["boards"]}
+    require(
+        manifest["firmware"] in [b.get("firmware", manifest["firmware"]) for b in boards.values()],
+        "default firmware identity is not used by any declared board",
+    )
     summaries, sessions = [], set()
     for item in manifest["captures"]:
         raw = safe_dataset_path(root, item["path"])
+        require(raw.is_file(), "capture must be a regular file")
         require(raw.stat().st_size == item["bytes"], "capture byte count mismatch")
-        require(hash_file(raw) == item["sha256"], "capture SHA-256 mismatch")
         state = CaptureState()
-        for record in iter_capture(raw, state=state):
+        for record in iter_capture(raw, state=state, expected_sha256=item["sha256"]):
             require(record["run_id"] == manifest["run_id"], "capture run differs from manifest")
             require(
                 record["evidence"] == manifest["evidence"], "capture evidence differs from manifest"
@@ -690,10 +767,14 @@ def validate_dataset(directory):
                         record["data"][key] == board[target], f"session {key} differs from manifest"
                     )
                 expected = board.get("firmware", manifest["firmware"])
-                for key in ("git_sha", "build_config", "idf_version"):
+                require(
+                    record["data"]["firmware"] == expected,
+                    "session firmware identity mismatch (including ELF and extension fields)",
+                )
+                for field in ("profile_sha256", "verification_sha256"):
                     require(
-                        record["data"]["firmware"][key] == expected[key],
-                        f"session firmware {key} mismatch",
+                        record["data"].get(field) == board.get(field),
+                        f"session {field} differs from manifest board",
                     )
         require(state.records == item["records"], "capture record count mismatch")
         summaries.append({"path": item["path"], "sha256": item["sha256"], **state.summary()})
@@ -703,7 +784,7 @@ def validate_dataset(directory):
         "valid": True,
         "evidence": manifest["evidence"],
         "run_id": manifest["run_id"],
-        "manifest_sha256": hash_file(path),
+        "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
         "captures": summaries,
         "physical_observability": "unresolved",
     }

@@ -136,5 +136,6 @@ bool etp_telemetry_touch(etp_telemetry_t *c,const etp_telemetry_touch_t *s,const
     (void)etp_json_bool(&j,"filter_enabled",s->filter_enabled);
     (void)etp_json_u64(&j,"scheduled_us",s->scheduled_us);(void)etp_json_u64(&j,"scan_start_us",s->scan_start_us);
     (void)etp_json_u64(&j,"scan_end_us",s->scan_end_us);(void)etp_json_i64(&j,"driver_error",s->driver_error);
+    (void)etp_json_u64(&j,"hardware_timeout_mask",s->hardware_timeout_mask);
     return etp_json_end(&j)&&etp_telemetry_emit(c,"touch_sample",s->scan_end_us,stimulus,&j);
 }

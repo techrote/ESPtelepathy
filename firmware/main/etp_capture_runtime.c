@@ -13,6 +13,7 @@
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "etp_board.h"
+#include "etp_reference_profile.h"
 #include "etp_experiment.h"
 #include "etp_telemetry.h"
 #include "etp_touch_idf.h"
@@ -26,6 +27,17 @@
 #endif
 #ifndef ETP_OPERATOR_PROFILE_PRESENT
 #define ETP_OPERATOR_PROFILE_PRESENT 0
+#endif
+#if ETP_OPERATOR_PROFILE_PRESENT && defined(ETP_OPERATOR_BOARD_ID) && defined(ETP_OPERATOR_PROFILE_REFERENCE_SHA256)
+#define ETP_OPERATOR_CONTRACT_PRESENT 1
+#else
+#define ETP_OPERATOR_CONTRACT_PRESENT 0
+#endif
+#ifndef ETP_OPERATOR_BOARD_ID
+#define ETP_OPERATOR_BOARD_ID ""
+#endif
+#ifndef ETP_OPERATOR_PROFILE_REFERENCE_SHA256
+#define ETP_OPERATOR_PROFILE_REFERENCE_SHA256 ""
 #endif
 
 #define CAPTURE_CONFIG_ID "stock-passive-1hz-v1"
@@ -76,6 +88,46 @@ static void status(const char *message)
     if (n > 0 && (size_t)n < sizeof line) (void)enqueue(line, (size_t)n, NULL);
 }
 
+
+static bool profile_ready(void)
+{
+    return ETP_OPERATOR_CONTRACT_PRESENT
+        && !strcmp(ETP_OPERATOR_PROFILE_REFERENCE_SHA256, ETP_REFERENCE_SOURCE_SHA256)
+        && etp_board_matches_mac(&profile, actual_mac)
+        && etp_board_validate_profile(&profile) == ETP_HW_OK;
+}
+
+static void capabilities(void)
+{
+    static char buffer[1024], line[1100];
+    char mac[18];
+    etp_json_t value;
+    (void)snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x",
+        actual_mac[0],actual_mac[1],actual_mac[2],actual_mac[3],actual_mac[4],actual_mac[5]);
+    etp_json_begin(&value, buffer, sizeof buffer);
+    (void)etp_json_u64(&value, "schema_version", 1);
+    (void)etp_json_bool(&value, "passive_capture_compiled", true);
+    (void)etp_json_bool(&value, "operator_profile", profile_ready());
+    (void)etp_json_string(&value, "board_id", ETP_OPERATOR_BOARD_ID);
+    (void)etp_json_string(&value, "hardware_id", mac);
+    (void)etp_json_string(&value, "physical_board_id", profile.physical_board_id);
+    (void)etp_json_string(&value, "profile_id", profile.profile_id);
+    (void)etp_json_string(&value, "profile_sha256", ETP_REFERENCE_SOURCE_SHA256);
+    (void)etp_json_string(&value, "verification_sha256", profile.verification_sha256);
+    (void)etp_json_u64(&value, "touch_gpio_mask", 254);
+    (void)etp_json_bool(&value, "default_drivers_active", false);
+    (void)etp_json_bool(&value, "post_frame_probe", false);
+    if (!etp_json_end(&value)) { status("REFUSED capability_encoding"); return; }
+    const int n=snprintf(line,sizeof line,"ESPTELEPATHY_CAPABILITIES %s\n",buffer);
+    if(n>0 && (size_t)n<sizeof line) (void)enqueue(line,(size_t)n,NULL);
+}
+
+static const char *guard_reason(etp_hw_status_t result)
+{
+    if(result==ETP_HW_TIMEOUT && now_us()>=guard.deadline_us) return "duration_complete";
+    return etp_hw_status_name(result);
+}
+
 static void stop_capture(const char *reason)
 {
     etp_touch_idf_close(&receiver);
@@ -124,6 +176,9 @@ static bool emit_session(void)
     (void)etp_json_u64(&config, "charge_speed", touch_config.charge_speed);
     (void)etp_json_u64(&config, "meas_interval_us", touch_config.meas_interval_us);
     (void)etp_json_u64(&config, "timeout_ms", touch_config.timeout_ms);
+    (void)etp_json_u64(&config, "whole_scan_timeout_ms", touch_config.timeout_ms);
+    (void)etp_json_u64(&config, "channel_hardware_timeout_us", ETP_TOUCH_HW_MEASUREMENT_TIMEOUT_US);
+    (void)etp_json_u64(&config, "rtos_tick_period_us", (uint64_t)portTICK_PERIOD_MS*1000);
     (void)etp_json_u64(&config, "proximity_scans", touch_config.proximity_scans);
     (void)etp_json_u64(&config, "warmup_scans", touch_config.warmup_scans);
     (void)etp_json_bool(&config, "filter_enabled", touch_config.filter_enabled);
@@ -139,6 +194,7 @@ static bool emit_session(void)
     (void)etp_json_string(&session, "physical_board_id", profile.physical_board_id);
     (void)etp_json_string(&session, "hardware_id", profile.hardware_id);
     (void)etp_json_string(&session, "board_profile", profile.profile_id);
+    (void)etp_json_string(&session, "profile_sha256", ETP_REFERENCE_SOURCE_SHA256);
     (void)etp_json_string(&session, "board_verification", "verified");
     (void)etp_json_string(&session, "verification_sha256", profile.verification_sha256);
     (void)etp_json_string(&session, "role", "receiver");
@@ -152,13 +208,12 @@ static bool emit_session(void)
 static void arm_capture(const char *run_id, const char *session_id, unsigned duration_ms)
 {
     if (active) { status("REFUSED already_active"); return; }
-    if (!ETP_OPERATOR_PROFILE_PRESENT || !etp_board_matches_mac(&profile, actual_mac)
-        || etp_board_validate_profile(&profile) != ETP_HW_OK) {
+    if (!profile_ready()) {
         status("REFUSED actual_board_attestation_or_MAC"); return;
     }
     if (duration_ms < 1000 || duration_ms > 30000) { status("REFUSED duration_1000_to_30000_ms"); return; }
     if (!etp_telemetry_init(&telemetry, enqueue, NULL, run_id, session_id,
-                            profile.physical_board_id, "measured")) {
+                            ETP_OPERATOR_BOARD_ID, "measured")) {
         status("REFUSED invalid_run_or_session_UUID"); return;
     }
     etp_touch_default_config(&touch_config);
@@ -170,13 +225,14 @@ static void arm_capture(const char *run_id, const char *session_id, unsigned dur
     active = true;
     if (!emit_session()) { stop_capture("session_transport_or_encoding_failure"); return; }
     result = etp_touch_idf_open(&receiver, &profile, &touch_config, &guard);
-    if (result != ETP_HW_OK) { stop_capture(etp_hw_status_name(result)); return; }
+    if (result != ETP_HW_OK) { stop_capture(guard_reason(result)); return; }
     next_scan_us = now_us() + 20000;
     status("ARMED passive_touch_only heartbeat_required");
 }
 
 static void command(const char *line)
 {
+    if (!strcmp(line, "INFO")) { capabilities(); return; }
     if (!strcmp(line, "ABORT")) { stop_capture("operator_abort"); status("ABORTED"); return; }
     if (!strcmp(line, "HEARTBEAT")) {
         if (active && etp_experiment_heartbeat(&guard, now_us()) != ETP_HW_OK)
@@ -195,7 +251,7 @@ static void scan_if_due(void)
 {
     if (!active) return;
     etp_hw_status_t result = etp_experiment_poll(&guard, now_us());
-    if (result != ETP_HW_OK) { stop_capture(etp_hw_status_name(result)); return; }
+    if (result != ETP_HW_OK) { stop_capture(guard_reason(result)); return; }
     if (now_us() < next_scan_us) return;
     etp_touch_sample_t samples[ETP_TOUCH_MAX_CHANNELS];
     size_t count=0;
@@ -207,10 +263,11 @@ static void scan_if_due(void)
             .valid=s->valid, .reason=etp_touch_reason_name(s->reason), .config_id=CAPTURE_CONFIG_ID,
             .led_state="not_initialized", .radio_state="not_started", .denoise=s->denoise_enabled,
             .filter_enabled=s->filter_enabled, .scheduled_us=s->scheduled_us,
-            .scan_start_us=s->scan_start_us, .scan_end_us=s->scan_end_us, .driver_error=s->driver_error};
+            .scan_start_us=s->scan_start_us, .scan_end_us=s->scan_end_us, .driver_error=s->driver_error,
+            .hardware_timeout_mask=s->hardware_timeout_mask};
         if (!etp_telemetry_touch(&telemetry, &value, NULL)) { stop_capture("transport_overflow"); return; }
     }
-    if (result != ETP_HW_OK) { stop_capture(etp_hw_status_name(result)); return; }
+    if (result != ETP_HW_OK) { stop_capture(guard_reason(result)); return; }
     next_scan_us += touch_config.sample_period_us;
     const uint64_t now = now_us();
     if (now >= next_scan_us) {
@@ -231,11 +288,6 @@ void etp_capture_runtime(void)
     if (esp_efuse_mac_get_default(actual_mac) != ESP_OK) {
         puts("ESPTELEPATHY_STATUS REFUSED hardware_MAC_unavailable"); return;
     }
-    printf("ESPTELEPATHY_CAPABILITIES {\"passive_capture_compiled\":true,\"operator_profile\":%s,"
-           "\"hardware_id\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"touch_gpio_mask\":254,"
-           "\"default_drivers_active\":false,\"post_frame_probe\":false}\n",
-           ETP_OPERATOR_PROFILE_PRESENT ? "true" : "false", actual_mac[0],actual_mac[1],actual_mac[2],
-           actual_mac[3],actual_mac[4],actual_mac[5]);
     if (fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK) < 0) {
         puts("ESPTELEPATHY_STATUS REFUSED nonblocking_console_required"); return;
     }
@@ -243,6 +295,7 @@ void etp_capture_runtime(void)
     if (tx_queue == NULL || xTaskCreate(transmit_task, "etp_tx", 6144, NULL, 4, NULL) != pdPASS) {
         puts("ESPTELEPATHY_STATUS REFUSED bounded_transport_unavailable"); return;
     }
+    capabilities();
     char line[160]; size_t used=0; bool overflow=false;
     for (;;) {
         for (unsigned i=0; i<160; ++i) {

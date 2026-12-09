@@ -1,5 +1,5 @@
 idf_component_register(SRCS "esptelepathy_main.c" "etp_capture_runtime.c" INCLUDE_DIRS "."
-    REQUIRES esp_app_format esp_hw_support esp_timer telemetry board touch_rx experiment espnow_link scheduler surface)
+    REQUIRES esp_app_format esp_hw_support esp_timer telemetry board touch_rx experiment led_matrix gpio_probe espnow_link scheduler surface)
 
 execute_process(
     COMMAND git rev-parse HEAD

@@ -14,13 +14,15 @@ from dataclasses import dataclass
 MAX_NODES = 32
 MAX_OBSERVATIONS = 128
 MAX_TTL_US = 10_000_000
+MAX_OBSERVATION_BYTES = 32_768
+MAX_OBSERVATION_VALUES = 1024
 EVIDENCE = {"measured", "derived", "simulated", "hypothesis"}
 ORIGINS = {"inference", "peer_observation", "manual", "fixture"}
 EPSILON = 1e-7
 
 
 def _number(value: object, name: str, *, low: float, high: float) -> float:
-    if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
+    if type(value) not in (int, float) or not low <= value <= high or not math.isfinite(value):
         raise ValueError(f"{name} must be finite in [{low}, {high}]")
     return float(value)
 
@@ -37,6 +39,53 @@ def _node(value: object) -> str:
     if any(ord(char) < 33 or ord(char) > 126 for char in value):
         raise ValueError("node identity must be printable ASCII without spaces")
     return value
+
+
+def _clock_scope(value: object) -> str:
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        raise ValueError("clock scope must be an explicit bounded identifier")
+    if any(ord(char) < 33 or ord(char) > 126 for char in value):
+        raise ValueError("clock scope must be printable ASCII without spaces")
+    return value
+
+
+def _detached_json(value: object) -> object:
+    """Bounded value snapshot; caller mutations cannot alter retained evidence."""
+    remaining = [MAX_OBSERVATION_BYTES, MAX_OBSERVATION_VALUES]
+
+    def visit(item, depth):
+        remaining[1] -= 1
+        if depth > 12 or remaining[1] < 0:
+            raise ValueError("observation nesting or value count exceeds bound")
+        if type(item) is str:
+            if len(item) > remaining[0]:
+                raise ValueError("observation text exceeds bound")
+            remaining[0] -= len(item.encode("utf-8"))
+            if remaining[0] < 0:
+                raise ValueError("observation text exceeds bound")
+            return item
+        if item is None or type(item) is bool:
+            return item
+        if type(item) is int:
+            if item.bit_length() > 64:
+                raise ValueError("observation integer exceeds 64-bit bound")
+            return item
+        if type(item) is float:
+            if not math.isfinite(item):
+                raise ValueError("observation contains a nonfinite number")
+            return item
+        if type(item) is list:
+            return [visit(child, depth + 1) for child in item]
+        if type(item) is dict:
+            copied = {}
+            for key, child in item.items():
+                if type(key) is not str:
+                    raise ValueError("observation object keys must be strings")
+                copied[visit(key, depth + 1)] = visit(child, depth + 1)
+            return copied
+        raise ValueError("observation must contain only JSON values")
+
+    return visit(value, 0)
 
 
 def rotate(x: float, y: float, q: int) -> tuple[float, float]:
@@ -90,6 +139,7 @@ def facing_slot(transform: Transform) -> str:
 def _validate_observation(observation: object, now_us: int, confidence_min: float, clock_scope: str) -> dict:
     if not isinstance(observation, dict):
         raise ValueError("observation must be an object")
+    observation = _detached_json(observation)
     required = {"source", "target", "status", "evidence", "confidence", "t_us", "ttl_us",
                 "transform", "reason", "support"}
     if not required.issubset(observation):
@@ -151,6 +201,7 @@ def solve_topology(observations: list[dict], *, now_us: int, nodes: tuple[str, .
     """Explicit estimator acceptance is authoritative; score cutoff is optional policy."""
     _uint(now_us, "now_us")
     _number(confidence_min, "confidence_min", low=0, high=1)
+    _clock_scope(clock_scope)
     if not isinstance(observations, (list, tuple)) or len(observations) > MAX_OBSERVATIONS:
         raise ValueError("observation capacity exceeded")
     if not isinstance(nodes, (list, tuple)) or len(nodes) > MAX_NODES:
@@ -163,9 +214,15 @@ def solve_topology(observations: list[dict], *, now_us: int, nodes: tuple[str, .
         try:
             value = _validate_observation(raw, now_us, confidence_min, clock_scope)
         except (ValueError, TypeError) as exc:
+            identities = {"source": None, "target": None}
+            if isinstance(raw, dict):
+                for key in identities:
+                    try:
+                        identities[key] = _node(raw.get(key))
+                    except ValueError:
+                        pass
             rejected.append({"input_index": index, "status": "rejected", "reason": str(exc),
-                             "source": raw.get("source") if isinstance(raw, dict) else None,
-                             "target": raw.get("target") if isinstance(raw, dict) else None})
+                             **identities})
             continue
         all_nodes.update((value["source"], value["target"]))
         if len(all_nodes) > MAX_NODES:
@@ -266,10 +323,10 @@ def solve_topology(observations: list[dict], *, now_us: int, nodes: tuple[str, .
 
 class TopologyTracker:
     def __init__(self, *, nodes: tuple[str, ...] = (), clock_scope: str = "replay"):
-        if len(nodes) > MAX_NODES:
+        if not isinstance(nodes, (tuple, list)) or len(nodes) > MAX_NODES:
             raise ValueError("node capacity exceeded")
         self.nodes = tuple(_node(node) for node in nodes)
-        self.clock_scope = clock_scope
+        self.clock_scope = _clock_scope(clock_scope)
         self.observations: dict[tuple[str, str], dict] = {}
         self.history: deque[dict] = deque(maxlen=MAX_OBSERVATIONS)
         self.now_us = 0
@@ -278,32 +335,39 @@ class TopologyTracker:
         _uint(now_us, "now_us")
         if now_us < self.now_us:
             raise ValueError("topology replay clock regressed")
-        value = _validate_observation(observation, now_us, 0.0, self.clock_scope)
+        retained = _detached_json(observation)
+        value = _validate_observation(retained, now_us, 0.0, self.clock_scope)
         key = value["source"], value["target"]
+        if value["t_us"] > now_us:
+            self.now_us = now_us
+            self.history.append({"t_us": now_us, "source": key[0], "target": key[1],
+                                 "event": "rejected_future_observation"})
+            return False
         if key not in self.observations and len(self.observations) >= MAX_OBSERVATIONS:
             raise ValueError("observation capacity exceeded")
         previous = self.observations.get(key)
         self.now_us = now_us
         if previous and previous["t_us"] >= value["t_us"]:
-            if previous["t_us"] == value["t_us"] and previous != observation:
-                revoked = dict(observation)
+            if previous["t_us"] == value["t_us"] and previous != retained:
+                revoked = retained
                 revoked.update(status="ambiguous", confidence=0.0, transform=None, reason="same_time_conflict")
                 self.observations[key] = revoked
             self.history.append({"t_us": now_us, "source": key[0], "target": key[1],
                                  "event": "old_or_duplicate_observation"})
             return False
-        self.observations[key] = dict(observation)
+        self.observations[key] = retained
         self.history.append({"t_us": now_us, "source": key[0], "target": key[1],
                              "event": observation["status"], "reason": observation["reason"]})
         return True
 
     def snapshot(self, now_us: int) -> dict:
+        _uint(now_us, "now_us")
         if now_us < self.now_us:
             raise ValueError("topology replay clock regressed")
         self.now_us = now_us
         result = solve_topology(list(self.observations.values()), now_us=now_us,
                                 nodes=self.nodes, clock_scope=self.clock_scope)
-        result["history"] = list(self.history)
+        result["history"] = [dict(event) for event in self.history]
         return result
 
 

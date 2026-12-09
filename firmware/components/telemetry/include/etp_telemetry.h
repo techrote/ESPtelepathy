@@ -39,5 +39,6 @@ typedef struct {
     const char *reason, *config_id, *led_state, *radio_state;
     uint64_t scheduled_us, scan_start_us, scan_end_us;
     int driver_error;
+    uint16_t hardware_timeout_mask;
 } etp_telemetry_touch_t;
 bool etp_telemetry_touch(etp_telemetry_t *, const etp_telemetry_touch_t *, const char *);

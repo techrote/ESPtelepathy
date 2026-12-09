@@ -14,6 +14,7 @@ from .telemetry import (
     canonical_json,
     hash_file,
     iter_capture,
+    safe_dataset_path,
     validate_dataset,
 )
 
@@ -32,6 +33,9 @@ def session_boards(records):
             "verification": data["board_verification"],
             "firmware": data["firmware"],
         }
+        board.update(
+            {key: data[key] for key in ("profile_sha256", "verification_sha256") if key in data}
+        )
         if board["board_id"] in boards and board != boards[board["board_id"]]:
             raise CaptureError("logical board changes physical identity or firmware within run")
         boards[board["board_id"]] = board
@@ -41,7 +45,7 @@ def session_boards(records):
     return [boards[k] for k in sorted(boards)], firmware
 
 
-def create_dataset(output, *, records=None, raw_file=None, schedule, metadata):
+def create_dataset(output, *, records=None, raw_file=None, schedule, metadata, attachments=None):
     """Seal a new bundle; supplied raw_file bytes remain exactly unchanged."""
     if (records is None) == (raw_file is None):
         raise CaptureError("provide exactly one of records or raw_file")
@@ -55,6 +59,9 @@ def create_dataset(output, *, records=None, raw_file=None, schedule, metadata):
         raw = tmp / "raw/capture.ndjson"
         state, identities = CaptureState(), []
         if raw_file is not None:
+            source = Path(raw_file)
+            if not source.is_file() or source.stat().st_size > 128 * 1024 * 1024:
+                raise CaptureError("raw source must be a regular file of at most 128 MiB")
             shutil.copyfile(raw_file, raw)
             for record in iter_capture(raw, state=state):
                 if record["record"] == "session":
@@ -63,7 +70,10 @@ def create_dataset(output, *, records=None, raw_file=None, schedule, metadata):
             with raw.open("xb") as stream:
                 for record in records:
                     state.accept(record)
-                    stream.write((canonical_json(record) + "\n").encode())
+                    line = (canonical_json(record) + "\n").encode()
+                    if stream.tell() + len(line) > 128 * 1024 * 1024:
+                        raise CaptureError("raw dataset exceeds 128 MiB")
+                    stream.write(line)
                     if record["record"] == "session":
                         identities.append(record)
         if not state.records:
@@ -94,6 +104,25 @@ def create_dataset(output, *, records=None, raw_file=None, schedule, metadata):
             },
         )
         manifest.pop("stimulus_seed", None)
+        if attachments:
+            if len(attachments) > 16:
+                raise CaptureError("attachment count exceeds 16")
+            manifest["attachments"] = []
+            for name, source in sorted(attachments.items()):
+                target = safe_dataset_path(tmp, name)
+                source = Path(source)
+                if (
+                    name in {"manifest.json", "schedule.json", "raw/capture.ndjson"}
+                    or target.exists()
+                ):
+                    raise CaptureError("attachment collides with dataset content")
+                if not source.is_file() or source.stat().st_size > 8 * 1024 * 1024:
+                    raise CaptureError("attachment missing or exceeds 8 MiB")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+                manifest["attachments"].append(
+                    {"path": name, "bytes": target.stat().st_size, "sha256": hash_file(target)}
+                )
         (tmp / "manifest.json").write_text(canonical_json(manifest) + "\n", encoding="utf-8")
         report = validate_dataset(tmp)
         output.mkdir()  # exclusive reservation, including a concurrent creator
