@@ -175,6 +175,29 @@ class SyntheticPipelineBoundaryTests(unittest.TestCase):
         self.assertEqual(path.stat().st_size, original_length)
         self.assert_refused_before_pose()
 
+    def test_actual_stream_records_cannot_exceed_analysis_allocation_budget(self):
+        declared = sum(item["records"] for item in self.manifest()["captures"])
+        original_iter = pipeline.iter_capture
+
+        def grown_stream(*args, **kwargs):
+            # Reader seam models a changed stream. The allocation guard must be
+            # independent of declared counts and any eventual digest rejection.
+            last = None
+            for record in original_iter(*args, **kwargs):
+                last = record
+                yield record
+            extra = copy.deepcopy(last)
+            extra["seq"] += 1
+            extra["t_us"] += 1
+            yield extra
+
+        with (
+            patch.object(pipeline, "MAX_ANALYSIS_RECORDS", declared),
+            patch.object(pipeline, "iter_capture", side_effect=grown_stream),
+        ):
+            with self.assertRaises(ValueError):
+                pipeline.read_validated_dataset(self.root)
+
 
 if __name__ == "__main__":
     unittest.main()
