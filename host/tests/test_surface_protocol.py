@@ -192,6 +192,19 @@ class SchedulerTests(unittest.TestCase):
             self.assertTrue(scheduler.acknowledge(peer, experiment_id=11, now_us=100))
         scheduler.arm(101)
 
+    def test_malformed_clock_values_never_authorize_timing(self):
+        mapping = ClockMap(0, 100, 1_000_000)
+        for now in (float("nan"), -1, True, 2**64):
+            with self.subTest(now=now), self.assertRaises(ValueError):
+                mapping.local(100_000, now_us=now, guard_us=5000)
+            with self.assertRaises(ValueError):
+                self.scheduler().acknowledge(SENDER, experiment_id=11, now_us=now)
+        scheduler = self.scheduler()
+        self.arm(scheduler)
+        with self.assertRaises(ValueError):
+            scheduler.state(100_000, radio_off_confirmed=1)
+        self.assertTrue(scheduler.state(100_000, radio_off_confirmed=True)["probe_allowed"])
+
     def test_ack_loss_collision_and_late_ack_refuse(self):
         scheduler = self.scheduler()
         scheduler.acknowledge(SENDER, experiment_id=11, now_us=100)

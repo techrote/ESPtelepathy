@@ -244,6 +244,9 @@ class ClockMap:
     valid_until_us: int
 
     def local(self, epoch_us: int, *, now_us: int, guard_us: int) -> int:
+        _integer(epoch_us, 1, (1 << 64) - 1, "coordinator epoch")
+        _integer(now_us, 0, (1 << 64) - 1, "receiver timestamp")
+        _integer(guard_us, 1, 1_000_000, "guard duration")
         _integer(self.offset_us, -(1 << 63), (1 << 63) - 1, "clock offset")
         _integer(self.uncertainty_us, 0, 1_000_000, "clock uncertainty")
         _integer(self.valid_until_us, 0, (1 << 64) - 1, "clock map expiry")
@@ -309,6 +312,9 @@ class QuietScheduler:
         self.accounted_slots: set[int] = set()
 
     def acknowledge(self, peer: int, *, experiment_id: int, now_us: int) -> bool:
+        _identity(peer)
+        _integer(experiment_id, 1, 0xFFFFFFFF, "experiment_id")
+        _integer(now_us, 0, (1 << 64) - 1, "ack timestamp")
         if self.armed or self.aborted or peer not in self.plan.peers or experiment_id != self.plan.experiment_id:
             return False
         if now_us >= self.plan.epoch_us - self.plan.guard_us:
@@ -317,6 +323,7 @@ class QuietScheduler:
         return True
 
     def arm(self, now_us: int) -> None:
+        _integer(now_us, 0, (1 << 64) - 1, "arm timestamp")
         if self.aborted or self.armed or self.acknowledged != set(self.plan.peers):
             raise ValueError("all peer acknowledgements required")
         if now_us >= self.plan.epoch_us - self.plan.guard_us:
@@ -328,6 +335,8 @@ class QuietScheduler:
 
     def state(self, now_us: int, *, radio_off_confirmed: bool = False) -> dict:
         _integer(now_us, self.last_now, (1 << 64) - 1, "now_us")
+        if type(radio_off_confirmed) is not bool:
+            raise ValueError("radio quiet confirmation must be explicit boolean")
         self.last_now = now_us
         p = self.plan
         base = {"experiment_id": p.experiment_id, "now_us": now_us,
