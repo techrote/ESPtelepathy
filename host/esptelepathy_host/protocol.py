@@ -376,22 +376,52 @@ class QuietScheduler:
                 "sample_valid": (not p.radio_quiet or radio_off_confirmed)}
 
 
-def observation_from_message(message: Message, *, source: str, target: str,
-                             local_observed_us: int, now_us: int, clock_scope: str = "replay") -> dict:
-    """Caller supplies mapped observation time, never substitutes packet arrival."""
+def observation_from_message(message: Message, *, identities: dict[int, str],
+                             local_observed_us: int, now_us: int, clock_scope: str) -> dict:
+    """Bind wire identities through an explicit map and separately mapped time.
+
+    Invoke only after PeerTable has admitted the packet/MAC/session. The map is
+    operator/controller metadata, not RF proof of physical identity or adjacency.
+    """
+    encode_message(message)  # Refuse invalid headers/evidence on direct host API calls too.
     if message.kind != OBSERVATION:
         raise ValueError("not observation packet")
-    _, dx, dy, q, status, confidence, ttl_ms, digest, uncertainty = validate_payload(message.kind, message.payload)
+    target_id, dx, dy, q, status, confidence, ttl_ms, digest, uncertainty = validate_payload(message.kind, message.payload)
+    if type(identities) is not dict or not 1 <= len(identities) <= MAX_PEERS + 1:
+        raise ValueError("explicit bounded radio identity map required")
+    labels = set()
+    for identity, label in identities.items():
+        _identity(identity, "mapped radio identity")
+        if (identity >> 40) & 1:
+            raise ValueError("mapped radio identity must be unicast")
+        if (not isinstance(label, str) or not 1 <= len(label) <= 48
+                or any(ord(c) < 33 or ord(c) > 126 for c in label) or label in labels):
+            raise ValueError("board labels must be distinct bounded identifiers")
+        labels.add(label)
+    if message.sender_id == target_id:
+        raise ValueError("self observation cannot establish a neighbour")
+    if message.sender_id not in identities or target_id not in identities:
+        raise ValueError("source and payload target must both resolve in identity map")
+    if (not isinstance(clock_scope, str) or not 1 <= len(clock_scope) <= 128
+            or any(ord(c) < 33 or ord(c) > 126 for c in clock_scope)):
+        raise ValueError("explicit bounded clock scope required")
+    _integer(now_us, 0, (1 << 64) - 1, "receiver timestamp")
     _integer(local_observed_us, 0, now_us, "mapped observation timestamp")
     name = STATUS_NAMES[status]
     if now_us - local_observed_us + uncertainty >= ttl_ms * 1000:
         name = "unknown"
     accepted = name == "accepted"
-    return {"source": source, "target": target, "status": name, "evidence": message.evidence,
+    return {"source": identities[message.sender_id], "target": identities[target_id],
+            "status": name, "evidence": message.evidence,
             "confidence": confidence / 32767 if accepted else 0.0,
             "t_us": local_observed_us, "ttl_us": ttl_ms * 1000,
             "transform": {"dx": dx / 256, "dy": dy / 256, "quarter_turns": q} if accepted else None,
             "reason": "explicit_peer_observation" if accepted else "unknown_or_expired_peer_observation",
             "support": {"origin": "peer_observation", "clock_scope": clock_scope,
                         "source_hashes": [digest.hex()], "timing_uncertainty_us": uncertainty,
+                        "radio_source_id": f"{message.sender_id:012x}",
+                        "radio_target_id": f"{target_id:012x}",
+                        "radio_boot_id": f"{message.boot_id:016x}",
+                        "radio_sequence": message.seq, "sender_t_us": message.sender_t_us,
+                        "identity_basis": "explicit_controller_map_not_authentication",
                         "authenticated": False}}

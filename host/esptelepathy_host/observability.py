@@ -23,7 +23,12 @@ def canonical_hash(value: Any) -> str:
 
 
 def finite_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def mean(values: Sequence[float]) -> float:
@@ -182,22 +187,26 @@ def effect_size(left: Sequence[float], right: Sequence[float], *, seed: int = 73
 
 
 def _schedule_rows(schedule: Sequence[dict]) -> tuple[list[int], int]:
-    if not schedule or len(schedule) > MAX_RECORDS:
+    if not isinstance(schedule, (list, tuple)) or not schedule or len(schedule) > MAX_RECORDS:
         raise ValueError("schedule must contain 1..200000 local-time slots")
+    if any(not isinstance(slot, dict) for slot in schedule):
+        raise ValueError("schedule slots must be objects")
     starts, previous_end = [], -1
     width = len(schedule[0].get("modes", []))
     if not 1 <= width <= MAX_MODES:
         raise ValueError("schedule needs 1..8 predeclared stimulus modes")
     for slot in schedule:
         start, duration = slot.get("actual_t_us", slot.get("t_us")), slot.get("duration_us")
-        if isinstance(start, bool) or not isinstance(start, int) or start < 0 or isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
+        if isinstance(start, bool) or not isinstance(start, int) or start < 0 or isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0 or start+duration > 2**64:
             raise ValueError("invalid local schedule timestamp or duration")
         if start < previous_end:
             raise ValueError("overlapping or reordered stimulus slots")
-        if len(slot.get("modes", [])) != width or any(not finite_number(v) for v in slot["modes"]):
+        if len(slot.get("modes", [])) != width or any(not finite_number(v) or abs(v) > 1 for v in slot["modes"]):
             raise ValueError("invalid stimulus vector")
         if any(not finite_number(slot.get(k, 0)) for k in ("total_load", "radio_active", "uncertainty_us")) or slot.get("uncertainty_us", 0) < 0:
             raise ValueError("invalid nuisance/timing feature")
+        if not 0 <= slot.get("total_load", 0) <= 48960 or slot.get("radio_active", 0) not in (0, 1):
+            raise ValueError("nuisance load/radio state outside declared normalised bounds")
         if slot.get("clock_scope", "receiver-local") not in ("receiver-local", "simulation-local"):
             raise ValueError("schedule must be receiver-local, not radio arrival time")
         if slot.get("uncertainty_us", 0) > duration/4:
@@ -350,7 +359,7 @@ def analyse_capture(records: Iterable[dict], schedule: Sequence[dict], *, contro
         pair_counts.append(nrow)
     board_id, session_id, run_id = next(iter(identities))
     return {"schema": "esptelepathy.observability", "schema_version": 1, "analysis_version": ANALYSIS_VERSION, "evidence": evidence,
-            "source_hashes": [canonical_hash(raw_records)], "schedule_sha256": canonical_hash(schedule), "board_id": board_id, "session_id": session_id, "run_id": run_id,
+            "source_hashes": [canonical_hash(raw_records)], "source_hash_kind": "canonical-record-array-sha256", "schedule_sha256": canonical_hash(schedule), "board_id": board_id, "session_id": session_id, "run_id": run_id,
             "channels": channels, "channel_summaries": summaries, "coupling_matrix": matrix, "rank": coupling_rank(matrix),
             "feature_names": names, "features": features, "channel_covariance": covariance, "covariance_pair_counts": pair_counts,
             "controls": {"seed": control_seed, "permutations": permutations, "per_channel": controls, "familywise_permutation_p": family_p,
@@ -426,7 +435,7 @@ def analyse_baseline(records: Iterable[dict], *, include_traces: bool = True, in
         counts.append(nrow)
     board_id, session_id, run_id = next(iter(identities))
     return {"schema": "esptelepathy.baseline_analysis", "schema_version": 1, "analysis_version": ANALYSIS_VERSION,
-            "evidence": evidence, "source_hashes": [canonical_hash(raw_records)], "board_id": board_id,
+            "evidence": evidence, "source_hashes": [canonical_hash(raw_records)], "source_hash_kind": "canonical-record-array-sha256", "board_id": board_id,
             "session_id": session_id, "run_id": run_id, "channels": channels, "channel_summaries": summaries,
             "channel_covariance": covariance, "covariance_pair_counts": counts, "traces": traces,
             "invalid_samples": sum(invalid.values()),

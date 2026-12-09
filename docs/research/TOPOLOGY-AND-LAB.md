@@ -15,9 +15,9 @@ python -m host.esptelepathy_host.lab
 ~~~
 
 Open **http://127.0.0.1:8781**. The server binds loopback only and has no
-serial, flash or physical-board endpoint. The first analysis prepares a frozen
-synthetic training/calibration/evaluation model; changing the visible test
-configuration does not refit it.
+serial, flash or physical-board endpoint. Analysis loads an integrity-checked
+frozen synthetic model asset; changing the visible test configuration does not
+refit or recalibrate it.
 
 The laboratory can arrange, rotate, disconnect and reassemble virtual boards.
 Noise, coupling, missing channels, orientation aliasing and observation age are
@@ -95,6 +95,25 @@ diagnostic score, timestamp/TTL, clock scope, transform, reason and source
 hashes. Nonaccepted hypotheses cannot carry transforms. Reflection, diagonal
 corner contacts, unsupported gaps/tilts, nonfinite coordinates, unmapped remote
 clock timestamps and expired observations are rejected.
+
+Observation values are detached bounded JSON snapshots (32 KiB text, at most
+1,024 values and depth 12). Mutating a caller's input, a returned support field
+or displayed event history cannot alter retained topology. Future-dated tracker
+updates are rejected without storage and cannot become active later. Source
+hashes are references: the solver checks their syntax, while capture validation
+and inference must verify the underlying evidence. A syntactically valid digest
+does not authenticate a peer or prove a physical measurement gate passed.
+
+The peer-observation bridge requires an explicit bounded radio-ID-to-board-ID
+mapping. It resolves both the sender and the payload target, refuses missing or
+aliased mappings, and preserves radio IDs, boot nonce, sequence and sender time.
+The receiver must admit the packet through the MAC/session/sequence checks in
+`PeerTable` before calling `observation_from_message`. Receipt time is not a
+clock calibration: a separately established mapped observation time and explicit
+clock scope are required. CRC and these identity associations do not provide
+authentication. On peer reboot, expiry or loss of an operator-defined liveness
+condition, the controller must issue explicit unknown observations or allow the
+short observation TTL to expire; radio reachability itself creates no graph edge.
 
 The default score cutoff is zero because estimator-specific diagnostic scores
 are not interchangeable probabilities; explicit estimator admission is the

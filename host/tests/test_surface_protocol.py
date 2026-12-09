@@ -158,10 +158,28 @@ class ProtocolTests(unittest.TestCase):
     def test_observation_time_mapping_and_expiry(self):
         payload = OBSERVATION_BODY.pack(SENDER + 1, -2048, 0, 1, 1, 30000, 1000, b"\x12" * 32, 500)
         message = dataclasses.replace(hello(), kind=OBSERVATION, payload=payload)
-        live = observation_from_message(message, source="sim-a", target="sim-b", local_observed_us=1000, now_us=2000)
+        identities = {SENDER: "sim-a", SENDER + 1: "sim-b"}
+        live = observation_from_message(message, identities=identities, local_observed_us=1000, now_us=2000, clock_scope="replay")
         self.assertEqual(live["status"], "accepted")
-        stale = observation_from_message(message, source="sim-a", target="sim-b", local_observed_us=1000, now_us=1000500)
+        self.assertEqual((live["source"], live["target"]), ("sim-a", "sim-b"))
+        self.assertEqual(live["support"]["radio_target_id"], f"{SENDER + 1:012x}")
+        self.assertEqual(live["support"]["radio_boot_id"], "1020304050607080")
+        self.assertFalse(live["support"]["authenticated"])
+        stale = observation_from_message(message, identities=identities, local_observed_us=1000, now_us=1000500, clock_scope="replay")
         self.assertEqual((stale["status"], stale["transform"]), ("unknown", None))
+
+    def test_observation_cannot_relabel_payload_target_or_hide_identity(self):
+        payload = OBSERVATION_BODY.pack(SENDER + 1, -2048, 0, 1, 1, 30000, 1000, b"\x12" * 32, 500)
+        message = dataclasses.replace(hello(), kind=OBSERVATION, payload=payload)
+        for identities in ({SENDER: "sim-a", SENDER + 2: "sim-c"},
+                           {SENDER: "same", SENDER + 1: "same"},
+                           {True: "sim-a", SENDER + 1: "sim-b"},
+                           {SENDER: "sim-a", SENDER + 1: "invalid label"}):
+            with self.subTest(identities=identities), self.assertRaises(ValueError):
+                observation_from_message(message, identities=identities, local_observed_us=1000, now_us=2000, clock_scope="replay")
+        with self.assertRaises(ValueError):
+            observation_from_message(message, identities={SENDER: "a", SENDER + 1: "b"},
+                                     local_observed_us=1000, now_us=2000, clock_scope=None)
 
 
 class SchedulerTests(unittest.TestCase):
@@ -292,6 +310,49 @@ class TopologyTests(unittest.TestCase):
         self.assertEqual(tracker.snapshot(401)["accepted"], [])
         with self.assertRaises(ValueError):
             tracker.snapshot(400)
+
+    def test_tracker_retains_detached_input_and_output_provenance(self):
+        tracker = TopologyTracker()
+        value = edge()
+        tracker.update(value, now_us=200)
+        value["transform"]["dy"] = 2
+        value["support"]["source_hashes"][0] = "b" * 64
+        first = tracker.snapshot(201)
+        self.assertEqual(first["accepted"][0]["transform"]["dy"], 0)
+        self.assertEqual(first["accepted"][0]["support"]["source_hashes"], ["a" * 64])
+        first["accepted"][0]["support"]["source_hashes"][0] = "c" * 64
+        first["history"][0]["event"] = "mutated"
+        second = tracker.snapshot(202)
+        self.assertEqual(second["accepted"][0]["support"]["source_hashes"], ["a" * 64])
+        self.assertEqual(second["history"][0]["event"], "accepted")
+
+    def test_future_observation_never_activates_later(self):
+        tracker = TopologyTracker(nodes=("sim-a", "sim-b"))
+        self.assertFalse(tracker.update(edge(t_us=500), now_us=200))
+        self.assertEqual(tracker.snapshot(600)["accepted"], [])
+        self.assertTrue(tracker.update(edge(t_us=700), now_us=700))
+        self.assertEqual(len(tracker.snapshot(701)["accepted"]), 1)
+        with self.assertRaises(ValueError):
+            tracker.snapshot(float("nan"))
+        self.assertEqual(len(tracker.snapshot(702)["accepted"]), 1)
+
+    def test_provenance_allocation_and_explicit_clock_bounds(self):
+        for extra in ("x" * 32769, [0] * 1025, {"n": 2**1000}, float("inf")):
+            value = edge()
+            value["support"]["extra"] = extra
+            self.assertEqual(solve_topology([value], now_us=200)["accepted"], [])
+        nested = edge()
+        nested["support"]["loop"] = nested
+        self.assertEqual(solve_topology([nested], now_us=200)["accepted"], [])
+        malformed_identity = edge()
+        malformed_identity["source"] = malformed_identity
+        rejected = solve_topology([malformed_identity], now_us=200)
+        self.assertIsNone(rejected["rejected"][0]["source"])
+        json.dumps(rejected)  # Malformed references must not escape into output.
+        value = edge()
+        value["support"].pop("clock_scope")
+        with self.assertRaises(ValueError):
+            solve_topology([value], now_us=200, clock_scope=None)
 
     def test_capacity(self):
         with self.assertRaises(ValueError):
