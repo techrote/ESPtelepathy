@@ -19,12 +19,19 @@ markings, USB connector and exposed-pad labels, and dimensions measured on that
 unit. Keep the original photographs and a short verification document together.
 Do not treat the advertised SKU, USB name or a look-alike PCB as clone compatibility.
 
-Use the diagnostic firmware's identity/capability output to record the build
-commit, ELF identity, ESP-IDF version and efuse base MAC. The same named MAC must
-appear in the host attestation and match the runtime `INFO` response before
-`ARM`. The declaration binds software to a named unit; it does not by itself
-establish the electrical correctness of that unit. No default profile contains
-a real MAC or a pre-verified board.
+The ordinary diagnostic image reports the build commit, ELF identity and ESP-IDF
+version, but does not emit the efuse MAC. To identify the unit before generating
+its operator header, use the experimental build **without** an
+`operator_profile.h` and retain its boot `ESPTELEPATHY_CAPABILITIES` or `INFO`
+response. That image reads the efuse base MAC and initializes the bounded console
+transport; touch, LED, GPIO probes and radio remain uninitialized. Its
+`operator_profile` is false and `ARM` refuses. Installing either image is a
+separate attended owner action.
+
+The same named MAC must appear in the host attestation and match the runtime
+`INFO` response before `ARM`. The declaration binds software to a named unit;
+it does not by itself establish the electrical correctness of that unit. No
+default profile contains a real MAC or a pre-verified board.
 
 ## Reference ownership to check
 

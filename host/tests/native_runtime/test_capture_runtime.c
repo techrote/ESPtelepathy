@@ -33,11 +33,14 @@ bool etp_telemetry_init(etp_telemetry_t *context, etp_telemetry_writer_t writer,
 
 static int fake_fcntl(int fd, int operation, ...);
 static ssize_t fake_read(int fd, void *buffer, size_t count);
+static int fake_puts(const char *line);
 #define fcntl fake_fcntl
 #define read fake_read
+#define puts fake_puts
 #include "runtime_under_test.c"
 #undef fcntl
 #undef read
+#undef puts
 
 #define MAX_CAPTURED 128
 static char captured[MAX_CAPTURED][ETP_TELEMETRY_LINE_CAPACITY];
@@ -45,6 +48,10 @@ static size_t captured_count, maximum_queue_depth, maximum_line_bytes;
 static uint64_t fake_clock_us;
 static unsigned opens, scans, closes, loops, loop_limit, tasks_created;
 static bool wrong_mac, timeout_scan;
+static bool usb_install_failure, stdin_failure, queue_init_failure, tx_task_failure;
+static bool usb_installed, usb_vfs_driver;
+static unsigned usb_installs, usb_uses, usb_releases, usb_uninstalls;
+static unsigned stdin_configs, console_reads, startup_step;
 static const char *input;
 static size_t input_offset;
 static jmp_buf loop_exit;
@@ -62,10 +69,48 @@ static void collect(const char *line, size_t length)
     ++captured_count;
 }
 
+static int fake_puts(const char *line)
+{
+    const size_t length=strlen(line);
+    char complete[ETP_TELEMETRY_LINE_CAPACITY];
+    assert(length+1<sizeof complete);
+    memcpy(complete,line,length);complete[length]='\n';
+    collect(complete,length+1);
+    return 0;
+}
+
+esp_err_t usb_serial_jtag_driver_install(usb_serial_jtag_driver_config_t *config)
+{
+    assert(startup_step==0 && !usb_installed && opens==0);
+    assert(config && config->rx_buffer_size==256 && config->tx_buffer_size==256);
+    ++usb_installs;startup_step=1;
+    if(usb_install_failure)return ESP_FAIL;
+    usb_installed=true;
+    return ESP_OK;
+}
+void usb_serial_jtag_vfs_use_driver(void)
+{
+    assert(startup_step==1 && usb_installed && stdin_configs==0);
+    ++usb_uses;usb_vfs_driver=true;startup_step=2;
+}
+void usb_serial_jtag_vfs_use_nonblocking(void)
+{
+    assert(usb_installed && usb_vfs_driver);
+    ++usb_releases;usb_vfs_driver=false;
+}
+esp_err_t usb_serial_jtag_driver_uninstall(void)
+{
+    assert(usb_installed && !usb_vfs_driver);
+    ++usb_uninstalls;usb_installed=false;
+    return ESP_OK;
+}
+
 QueueHandle_t xQueueCreateStatic(UBaseType_t capacity, UBaseType_t item_size,
                                   uint8_t *storage, StaticQueue_t *control)
 {
+    assert(startup_step==3 && usb_installed && usb_vfs_driver);
     assert(capacity==8 && item_size==sizeof(tx_message_t));
+    if(queue_init_failure)return NULL;
     *control=(StaticQueue_t){.storage=storage,.capacity=capacity,.item_size=item_size};
     return control;
 }
@@ -92,7 +137,9 @@ BaseType_t xTaskCreate(void (*entry)(void *), const char *name, uint32_t stack,
                          void *arg, UBaseType_t priority, void *handle)
 {
     (void)arg;(void)priority;(void)handle;
+    assert(startup_step==3 && usb_installed && usb_vfs_driver);
     assert(entry!=NULL && strcmp(name,"etp_tx")==0 && stack>=sizeof(tx_message_t));
+    if(tx_task_failure)return pdFALSE;
     ++tasks_created;
     return pdPASS; /* Deliberately do not create a real thread or run the TX loop. */
 }
@@ -116,14 +163,18 @@ esp_err_t esp_efuse_mac_get_default(uint8_t *mac)
 }
 static int fake_fcntl(int fd, int operation, ...)
 {
+    assert(startup_step==2 && usb_installed && usb_vfs_driver);
+    ++stdin_configs;startup_step=3;
     assert(fd==STDIN_FILENO && operation==F_SETFL);
     va_list args;va_start(args,operation);
     assert(va_arg(args,int)==O_NONBLOCK);
     va_end(args);
-    return 0;
+    return stdin_failure ? -1 : 0;
 }
 static ssize_t fake_read(int fd, void *buffer, size_t count)
 {
+    assert(startup_step==3 && usb_installed && usb_vfs_driver);
+    ++console_reads;
     assert(fd==STDIN_FILENO && count==1);
     if(!input || !input[input_offset])return 0;
     *(char *)buffer=input[input_offset++];
@@ -175,7 +226,10 @@ static void boot(const char *script, unsigned rounds)
 {
     input=script;input_offset=loops=0;loop_limit=rounds;
     if(setjmp(loop_exit)==0)etp_capture_runtime();
-    assert(tasks_created==1);
+    if(usb_install_failure || stdin_failure || queue_init_failure || tx_task_failure){
+        assert(tasks_created==0 && opens==0 && console_reads==0);
+        assert(!usb_installed && !usb_vfs_driver);
+    }else assert(tasks_created==1 && usb_installed && usb_vfs_driver);
     drain();
 }
 static void arm_for(unsigned duration_ms)
@@ -216,7 +270,13 @@ int main(int argc, char **argv)
     const char *name=argv[1];
     fake_clock_us=1000000;
     if(!strcmp(name,"wrong_mac"))wrong_mac=true;
-    if(!strcmp(name,"malformed")){
+    usb_install_failure=!strcmp(name,"usb_install_failure");
+    stdin_failure=!strcmp(name,"stdin_failure");
+    queue_init_failure=!strcmp(name,"queue_init_failure");
+    tx_task_failure=!strcmp(name,"tx_task_failure");
+    if(usb_install_failure || stdin_failure || queue_init_failure || tx_task_failure){
+        boot("",1);assert_stopped();
+    }else if(!strcmp(name,"malformed")){
         char script[400];
         int n=snprintf(script,sizeof script,"ARM %s %s 30000 PRESENT\n",run_id,session_id);
         assert(n>0);memset(script+n,'x',200);script[n+200]='\n';script[n+201]='\0';
@@ -233,6 +293,22 @@ int main(int argc, char **argv)
         }else if(!strcmp(name,"bounds")){
             arm_for(999);arm_for(30001);command("ARM invalid invalid 1000 PRESENT");
             command("ARM missing-owner-presence");drain();assert(opens==0);assert_stopped();
+        }else if(!strcmp(name,"numeric_bounds")){
+            static const char *const malformed[]={
+                "4294968296", "+1000", "-1000", "01000", "1000x", "99999"
+            };
+            for(size_t i=0;i<sizeof malformed/sizeof malformed[0];++i){
+                char line[160];
+                const int n=snprintf(line,sizeof line,"ARM %s %s %s PRESENT",
+                                     run_id,session_id,malformed[i]);
+                assert(n>0 && (size_t)n<sizeof line);
+                command(line);drain();assert(opens==0);assert_stopped();
+            }
+        }else if(!strcmp(name,"minimum_duration") || !strcmp(name,"maximum_duration")){
+            const unsigned duration=!strcmp(name,"minimum_duration") ? 1000 : 30000;
+            arm_for(duration);assert(active && opens==1);
+            assert(guard.deadline_us-guard.start_us==(uint64_t)duration*1000);
+            command("ABORT");drain();assert_stopped();
         }else{
             arm_for(!strcmp(name,"capture") ? 5000 : 30000);
             assert(active && guard.armed && opens==1 && receiver.opened);
@@ -276,6 +352,11 @@ int main(int argc, char **argv)
            "\"maximum_line_bytes\":%zu,\"transport_drops\":%" PRIu64,
            name,opens,scans,closes,requested_measured,maximum_queue_depth,
            maximum_line_bytes,telemetry.transport_drops);
+    printf(",\"usb_installs\":%u,\"usb_uses\":%u,\"usb_releases\":%u,"
+           "\"usb_uninstalls\":%u,\"stdin_configs\":%u,\"console_reads\":%u,"
+           "\"usb_installed\":%s,\"usb_vfs_driver\":%s",
+           usb_installs,usb_uses,usb_releases,usb_uninstalls,stdin_configs,console_reads,
+           usb_installed?"true":"false",usb_vfs_driver?"true":"false");
     print_array("capabilities","ESPTELEPATHY_CAPABILITIES ",false);
     print_array("statuses","ESPTELEPATHY_STATUS ",true);
     print_array("records","",false);

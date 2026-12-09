@@ -25,7 +25,8 @@ test directories and never authorize hardware or become measurement datasets.
 
 Covered contracts include complete boot/INFO identities, distinct maximum-length
 logical and physical IDs, generated-header stamps, stale reference hashes,
-missing profiles, MAC mismatch, missing verified pins, duration bounds, malformed
+missing profiles, MAC mismatch, missing verified pins, duration bounds and strict
+decimal syntax (including unsigned-wrap, signed and trailing-text refusal), malformed
 console input, raw-mode null semantics, retained warmup samples, both timeout
 scopes, session/line capacity, heartbeat and total-duration expiry, explicit
 abort, missed scan slots, hardware timeout callbacks with a zero SDK return

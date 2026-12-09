@@ -164,6 +164,43 @@ class CaptureRuntimeTests(unittest.TestCase):
         self.assertFalse(capabilities["default_drivers_active"])
         self.assertFalse(capabilities["post_frame_probe"])
 
+    def test_usb_driver_is_bounded_and_selected_before_nonblocking_input(self) -> None:
+        # The C seam asserts exact buffer bounds and install -> use -> fcntl ->
+        # read ordering on the actual runtime path; no USB hardware is involved.
+        for name in ("info", "capture"):
+            with self.subTest(name=name):
+                result = self.scenario(name)
+                self.assertEqual(result["usb_installs"], 1)
+                self.assertEqual(result["usb_uses"], 1)
+                self.assertEqual(result["stdin_configs"], 1)
+                self.assertGreater(result["console_reads"], 0)
+                self.assertTrue(result["usb_installed"])
+                self.assertTrue(result["usb_vfs_driver"])
+                self.assertEqual(result["usb_uninstalls"], 0)
+                self.assertEqual(result["capabilities"][0]["console_transport"], "usb-serial-jtag")
+
+    def test_usb_startup_failure_never_initializes_touch_or_reads_commands(self) -> None:
+        for name, reason in (
+            ("usb_install_failure", "usb_console_driver_initialization"),
+            ("stdin_failure", "nonblocking_console_required"),
+            ("queue_init_failure", "bounded_transport_unavailable"),
+            ("tx_task_failure", "bounded_transport_unavailable"),
+        ):
+            with self.subTest(name=name):
+                result = self.scenario(name)
+                self.assertEqual(
+                    (result["opens"], result["scans"], result["console_reads"]), (0, 0, 0)
+                )
+                self.assertEqual(result["usb_installs"], 1)
+                self.assertFalse(result["usb_installed"])
+                self.assertFalse(result["usb_vfs_driver"])
+                self.assertEqual(result["records"], [])
+                self.assertEqual(result["capabilities"], [])
+                self.assertEqual(result["statuses"], [f"REFUSED {reason}"])
+                expected = 0 if name == "usb_install_failure" else 1
+                for key in ("usb_uses", "usb_releases", "usb_uninstalls", "stdin_configs"):
+                    self.assertEqual(result[key], expected)
+
     def test_profiles_and_mac_refuse_before_touch_initialization(self) -> None:
         for variant in ("absent", "stale", "legacy"):
             with self.subTest(variant=variant):
@@ -217,6 +254,18 @@ class CaptureRuntimeTests(unittest.TestCase):
             self.assertEqual(sample["radio_state"], "not_started")
         self.assertEqual(result["records"][-1]["data"]["message"], "duration_complete")
         self.assertEqual(result["capture_summary"]["sequence_gaps"], 0)
+
+    def test_duration_parser_rejects_wrap_sign_padding_and_suffix(self) -> None:
+        result = self.scenario("numeric_bounds")
+        self.assertEqual((result["opens"], result["scans"], result["closes"]), (0, 0, 0))
+        self.assertEqual(result["records"], [])
+        self.assertEqual(len(result["statuses"]), 6)
+        self.assertTrue(all(status.startswith("REFUSED ") for status in result["statuses"]))
+        for name in ("minimum_duration", "maximum_duration"):
+            with self.subTest(name=name):
+                result = self.scenario(name)
+                self.assertEqual((result["opens"], result["closes"]), (1, 1))
+                self.assertEqual(result["records"][-1]["data"]["message"], "operator_abort")
 
     def test_heartbeat_and_abort_do_not_extend_duration_or_restart(self) -> None:
         for case, end in (("heartbeat", "timeout"), ("renew_and_abort", "operator_abort")):
