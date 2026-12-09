@@ -18,6 +18,7 @@ typedef struct {
     int last_driver_error;
     bool enabled;
     bool opened;
+    bool proximity_configured;
     uint16_t proximity_ready_mask;
     uint16_t hardware_timeout_mask;
     portMUX_TYPE proximity_lock;

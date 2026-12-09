@@ -29,6 +29,14 @@ Smooth and benchmark are available only when filtering is enabled. Proximity
 is available only for a channel with a fresh proximity-completion callback during
 that scan; a retained cached proximity counter is not relabelled as fresh data.
 An unavailable field becomes null in telemetry through the availability mask.
+On a proximity-enabled channel, the V2 benchmark register holds accumulation;
+the normal `benchmark` field is therefore null even when filtering is enabled.
+The completed accumulation is published only as fresh `proximity` data. Cleanup
+explicitly deregisters proximity before deleting channels using the documented
+NULL configuration path; it does not rely on the pinned SDK's per-channel
+proximity cleanup ordering. Optional denoise changes the hardware raw counter
+by internal subtraction; its enabled flag and full configuration must remain
+with the data. The default first campaign disables both features.
 
 The one-shot window is `scan_start_us` through `scan_end_us` on the device-local
 monotonic timer. It is a conservative common window across sequential channels.

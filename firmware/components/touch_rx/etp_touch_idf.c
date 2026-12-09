@@ -31,6 +31,9 @@ void etp_touch_idf_close(etp_touch_idf_t *receiver)
     if (receiver->enabled && receiver->controller != NULL)
         (void)touch_sensor_disable(receiver->controller);
     receiver->enabled = false;
+    if (receiver->controller != NULL && receiver->proximity_configured)
+        (void)touch_sensor_config_proximity_sensing(receiver->controller, NULL);
+    receiver->proximity_configured = false;
     for (size_t i = 0; i < ETP_TOUCH_MAX_CHANNELS; ++i) {
         if (receiver->channel[i] != NULL) {
             (void)touch_sensor_del_channel(receiver->channel[i]);
@@ -98,6 +101,7 @@ etp_hw_status_t etp_touch_idf_open(etp_touch_idf_t *receiver,
                 proximity_cfg.proximity_chan[index++] = receiver->channel[i];
         error = touch_sensor_config_proximity_sensing(receiver->controller, &proximity_cfg);
         if (error != ESP_OK) goto fail;
+        receiver->proximity_configured = true;
     }
     /* IDF v6.1 can return ESP_OK after a per-channel hardware timeout. The
      * timeout callback is required even when proximity sensing is disabled. */
@@ -177,8 +181,11 @@ etp_hw_status_t etp_touch_idf_scan(etp_touch_idf_t *receiver,
             if (receiver->config.filter_enabled) {
                 read_mode(receiver, i, sample, TOUCH_CHAN_DATA_TYPE_SMOOTH,
                           ETP_TOUCH_SMOOTH_AVAILABLE, &sample->smooth);
-                read_mode(receiver, i, sample, TOUCH_CHAN_DATA_TYPE_BENCHMARK,
-                          ETP_TOUCH_BENCHMARK_AVAILABLE, &sample->benchmark);
+                /* In V2 proximity mode this register holds accumulation, not a
+                 * normal filtering benchmark. Publish only fresh PROXIMITY. */
+                if ((receiver->config.proximity_mask & (1U << sample->channel)) == 0)
+                    read_mode(receiver, i, sample, TOUCH_CHAN_DATA_TYPE_BENCHMARK,
+                              ETP_TOUCH_BENCHMARK_AVAILABLE, &sample->benchmark);
             }
             if ((proximity_ready & (1U << sample->channel)) != 0)
                 read_mode(receiver, i, sample, TOUCH_CHAN_DATA_TYPE_PROXIMITY,
