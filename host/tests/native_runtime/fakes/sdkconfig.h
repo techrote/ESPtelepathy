@@ -1,0 +1,4 @@
+#pragma once
+#ifndef CONFIG_ETP_PASSIVE_CAPTURE
+#define CONFIG_ETP_PASSIVE_CAPTURE 1
+#endif
