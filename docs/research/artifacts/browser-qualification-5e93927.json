@@ -1,6 +1,12 @@
 {
-  "artifact_preservation": "Results restored from orchestration checkpoint after executor reset; final PNGs require recapture, earlier screenshot is committed separately.",
+  "artifact_preservation": "Interaction results retained through orchestration checkpoint after executor reset. Newest PNGs were inspected but temporary copies were lost; the earlier committed screenshot is explicitly captioned with its original source.",
+  "browser_build_locator": "chromium_headless_shell-1194",
   "browser_contexts": 2,
+  "browser_launch_flags": [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu"
+  ],
   "checks": [
     {
       "heapUsed": 3135228,
@@ -117,6 +123,7 @@
   ],
   "errors": [],
   "evidence": "simulated",
+  "exact_response_bytes_preserved": true,
   "failures": [],
   "head": "5e939278f74214b8d3d088ec3faebdc081eae4b7",
   "mobileOverflow": false,
