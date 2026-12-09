@@ -100,6 +100,13 @@ The packager rejects a wrong mode, missing primary USB input or a qualification
 bundle from another source head. GitHub artifacts are retained for 30 days;
 the committed source/golden fixture remains reproducible after expiry.
 
+After packaging, CI verifies every declared ZIP file size/hash, extracts the
+actual archive outside Git, and recomputes the aligned raw capture plus all seven
+assembly replays with Python 3.12. Run the same check with
+`python tools/verify_artifact.py artifacts/ESPtelepathy-host-research-<commit>.zip --expected-commit <full-commit> --all`.
+The manifest binds declared identity and byte integrity; it is not an independent
+publisher signature. Replay executes code from this trusted repository artifact.
+
 The experiment header `firmware/main/operator_profile.h`, actual captures,
 build directories and artifacts are ignored by Git. Complete actual-board
 verification before generating a header. No command in this repository

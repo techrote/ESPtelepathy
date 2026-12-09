@@ -42,12 +42,121 @@ MAX_REPORT_BYTES = 16 * 1024 * 1024
 
 
 def source_identity() -> dict:
-    """Report source identity without requiring a Git checkout in downloaded ZIPs."""
+    """Check declared package bytes; this does not authenticate the publisher."""
     identity = {"source_commit": "unknown", "source_tree": "unknown", "source_clean": None}
     packaged = ROOT / "ARTIFACT-MANIFEST.json"
-    if packaged.is_file() and packaged.stat().st_size <= MAX_REPORT_BYTES:
-        value = json.loads(packaged.read_text(encoding="utf-8"))
-        identity.update({key: value.get(key, identity[key]) for key in identity})
+    if packaged.exists() or packaged.is_symlink():
+        identity.update(
+            source_clean=False,
+            source_identity_origin="artifact_manifest_declaration",
+            package_files_verified=False,
+            package_integrity_scope="manifest-listed-payload-files",
+            publisher_authenticated=False,
+        )
+        try:
+            require(
+                packaged.is_file() and not packaged.is_symlink(),
+                "package manifest must be a regular file, not a link",
+            )
+            with packaged.open("rb") as stream:
+                raw = stream.read(MAX_MANIFEST_BYTES + 1)
+            value = strict_json(raw, limit=MAX_MANIFEST_BYTES)
+            identity["package_manifest_sha256"] = hashlib.sha256(raw).hexdigest()
+            require(
+                isinstance(value, dict)
+                and value.get("schema") == "esptelepathy.artifact"
+                and type(value.get("schema_version")) is int
+                and value["schema_version"] == 1
+                and value.get("kind") == "host"
+                and value.get("profile") == "host-toolkit"
+                and type(value.get("source_clean")) is bool,
+                "unsupported package source declaration",
+            )
+            for key in ("source_commit", "source_tree"):
+                declared = value.get(key)
+                require(
+                    isinstance(declared, str)
+                    and len(declared) == 40
+                    and all(c in "0123456789abcdef" for c in declared),
+                    "package needs full declared Git identities",
+                )
+                identity[key] = declared
+            files = value.get("files")
+            require(
+                isinstance(files, list) and 0 < len(files) <= 2046,
+                "package file list must contain 1..2046 entries",
+            )
+            root, checked, names, folded, total = ROOT.resolve(), [], set(), set(), 0
+            reserved = {"CON", "PRN", "AUX", "NUL"} | {
+                f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+            }
+            for item in files:
+                require(isinstance(item, dict), "package file entry must be an object")
+                name = item.get("path")
+                require(
+                    isinstance(name, str)
+                    and 0 < len(name) <= 240
+                    and all(
+                        c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-"
+                        for c in name
+                    ),
+                    "unsafe package payload path",
+                )
+                parts = name.split("/")
+                require(
+                    all(
+                        part not in {"", ".", ".."}
+                        and part.casefold() != ".git"
+                        and not part.endswith(".")
+                        and part.split(".")[0].upper() not in reserved
+                        for part in parts
+                    )
+                    and name not in {"ARTIFACT-MANIFEST.json", "START-HERE.txt"}
+                    and name.casefold() not in folded,
+                    "unsafe, generated or duplicate package payload path",
+                )
+                names.add(name)
+                folded.add(name.casefold())
+                size = integer(item.get("bytes"), "package payload bytes", high=32 * 1024 * 1024)
+                digest = item.get("sha256")
+                require(
+                    isinstance(digest, str)
+                    and len(digest) == 64
+                    and all(c in "0123456789abcdef" for c in digest),
+                    "invalid package payload hash",
+                )
+                total += size
+                require(total <= 128 * 1024 * 1024, "package payload exceeds 128 MiB")
+                candidate = root
+                for part in parts:
+                    candidate /= part
+                    require(not candidate.is_symlink(), "package payload contains a link")
+                path = safe_dataset_path(root, name)
+                checked.append((path, size, digest))
+            executing = Path(__file__).resolve().relative_to(root).as_posix()
+            require(executing in names, "package declaration omits executing pipeline source")
+            for path, size, expected in checked:
+                require(
+                    path.is_file() and path.stat().st_size == size,
+                    "package payload is missing, nonregular or has changed size",
+                )
+                digest, remaining = hashlib.sha256(), size
+                with path.open("rb") as stream:
+                    while remaining:
+                        block = stream.read(min(65536, remaining))
+                        require(bool(block), "package payload truncated during verification")
+                        digest.update(block)
+                        remaining -= len(block)
+                    require(not stream.read(1), "package payload grew during verification")
+                require(digest.hexdigest() == expected, "package payload hash mismatch")
+            identity.update(
+                source_clean=value["source_clean"],
+                package_files_verified=True,
+                package_verified_files=len(checked),
+                package_verified_bytes=total,
+            )
+        except (OSError, ValueError) as exc:
+            identity["package_verification_error"] = str(exc)[:1024]
     else:
         try:
 
@@ -236,7 +345,12 @@ def _analyse_loaded(
 
 
 def analyse_dataset(directory, **kwargs) -> dict:
-    return _analyse_loaded(*read_validated_dataset(directory), **kwargs)
+    software = source_identity()
+    report = _analyse_loaded(*read_validated_dataset(directory), **kwargs)
+    # Execution provenance belongs to the standalone report. The canonical
+    # replay computation stays independent of the checkout that verifies it.
+    report["analysis_software"] = software
+    return report
 
 
 def evaluate_synthetic_dataset(directory) -> dict:
@@ -332,6 +446,7 @@ def demonstrate(output, *, config: SimulationConfig | None = None, seed: int = 9
 
 
 def replay_demonstration(directory) -> dict:
+    software = source_identity()
     root = Path(directory)
     saved = root / "result.json"
     require(
@@ -348,6 +463,7 @@ def replay_demonstration(directory) -> dict:
         "evidence": "simulated",
         "sha256": actual["sha256"],
         "result_file_sha256": hash_file(saved),
+        "replay_software": software,
         "topology": actual["topology"]["counts"],
         "physical_claim": False,
     }

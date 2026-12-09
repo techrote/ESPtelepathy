@@ -243,7 +243,7 @@ static void arm_capture(const char *run_id, const char *session_id, unsigned dur
         status("REFUSED invalid_run_or_session_UUID"); return;
     }
     etp_touch_default_config(&touch_config);
-    touch_config.sample_period_us = 1000000; /* Budgeted for 115200 UART NDJSON. */
+    touch_config.sample_period_us = 1000000; /* Initial 1 Hz; actual USB throughput is unqualified. */
     const etp_pin_claims_t claims = {.touch_mask=touch_config.channel_mask};
     etp_hw_status_t result = etp_experiment_arm(&guard, &profile, &claims, now_us(),
                             (uint64_t)duration_ms*1000, 2000000, true);

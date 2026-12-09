@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .board import authorize_claims, load_attestation
 from .dataset import create_dataset
+from .pipeline import source_identity
 from .telemetry import (
     MAX_LINE_BYTES,
     CaptureError,
@@ -377,6 +378,7 @@ def acquire_serial(
         require(serial.VERSION == "3.5", "acquisition uses pinned pySerial 3.5")
         serial_factory = serial.Serial
     run_id, session_id = str(uuid.uuid4()), str(uuid.uuid4())
+    host_source = source_identity()  # Snapshot before opening any physical port.
     recorder = CaptureRecorder(
         output, evidence="measured", run_id=run_id, session_id=session_id, attestation=attestation
     )
@@ -446,6 +448,7 @@ def acquire_serial(
     status = {
         "schema": "esptelepathy.acquisition-result",
         "schema_version": 1,
+        "host_source": host_source,
         "ok": failure is None,
         "failure": failure,
         "evidence": recorder.state.evidence or "hypothesis",
@@ -459,6 +462,7 @@ def acquire_serial(
     if recorder.state.records and not recorder.pending and not recorder.invalid_capture:
         metadata = {
             "created_utc": datetime.now(UTC).isoformat(),
+            "host_source": host_source,
             "protocol": plan["protocol"],
             "operator": plan["operator"],
             "environment": plan["environment"],

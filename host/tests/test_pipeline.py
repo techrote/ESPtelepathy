@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from host.esptelepathy_host.__main__ import main
 from host.esptelepathy_host.dataset import create_dataset
@@ -17,6 +18,23 @@ from host.esptelepathy_host.telemetry import CaptureError, hash_file
 
 
 class PipelineIntegrationTests(unittest.TestCase):
+    def test_execution_provenance_is_separate_from_canonical_replay(self):
+        from host.esptelepathy_host.pipeline import replay_demonstration
+
+        root = Path(__file__).resolve().parents[2] / "fixtures/capture-v1/synthetic-pair"
+        reports, replays = [], []
+        for digit in ("1", "2"):
+            identity = {"source_commit": digit * 40, "source_clean": digit == "1"}
+            with patch("host.esptelepathy_host.pipeline.source_identity", return_value=identity):
+                report = analyse_dataset(root / "dataset")
+                replay = replay_demonstration(root)
+            self.assertEqual(report.pop("analysis_software"), identity)
+            self.assertEqual(replay.pop("replay_software"), identity)
+            reports.append(report)
+            replays.append(replay)
+        self.assertEqual(reports[0], reports[1])
+        self.assertEqual(replays[0], replays[1])
+
     def test_committed_synthetic_golden_replays(self):
         from host.esptelepathy_host.pipeline import replay_demonstration
 

@@ -46,6 +46,14 @@ same declaration. The exact validated attestation, plan and proof bytes are
 sealed before port access. A new ARM receives new run/session UUIDs; a reboot or
 clock restart cannot continue an earlier identity.
 
+Actual acquisition snapshots host software identity before port access.
+Standalone analysis records its execution software separately from raw source
+identity. Replay summaries likewise name the verifying software without changing
+the canonical saved scientific result. Extracted packages verify bounded hashes
+of all manifest-listed payloads before reporting clean source; changed or missing
+files report dirty/unverified. This is consistency with a declared manifest,
+not independent publisher authentication.
+
 Primary files must be regular files under the bundle. Manifest, schedule and
 raw limits are 1 MiB, 2 MiB and 128 MiB respectively; the attended recorder is
 bounded to 8 MiB. Hash verification covers the actual parsed byte snapshots and

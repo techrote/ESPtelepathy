@@ -10,7 +10,9 @@ passive prototype does not declare either issue complete.
 
 Use the actual received ESP32-S3 Matrix, its normal USB-C data cable, a stable
 normal power source, a nonconductive support, a computer running Python 3.12,
-and an operator who can see and disconnect the board. Record the supply, cable,
+and an operator who can see and disconnect the board. Firmware builds also need
+Docker, or an activated exact ESP-IDF v6.1 environment using `--native`.
+Record the supply, cable,
 ground connections and nearby conductive objects. No second board, electrodes,
 probe wires, changed GPIO bias or LED output are needed for this first run.
 
@@ -50,9 +52,9 @@ document hash must later agree; a USB device name is not sufficient identity.
 Both build profiles select primary USB Serial/JTAG for stock USB-C input and
 output. The experimental command loop installs bounded USB receive/transmit
 buffers before enabling nonblocking input. An installation or console setup
-failure refuses runtime startup. This source-level integration has been checked
-in software and pinned firmware builds; the received unit's USB path is still
-unqualified until this campaign is run.
+failure refuses runtime startup. Native software tests exercise this integration;
+the current head's pinned firmware builds are a separate CI gate. The received
+unit's USB path remains unqualified until this campaign is run.
 
 ## Prepare an actual declaration and a passive plan
 
@@ -114,7 +116,9 @@ RTS/DTR are requested inactive before opening; OS/driver transitions remain
 possible. Observe any restart and retain its bytes. Do not silently resume a
 reset trial under the old identity.
 
-The runtime takes at most one sequential seven-channel scan per second. The
+The runtime schedules one sequential seven-channel scan per second. A delayed
+slot can make actual start intervals shorter; timestamps and missed slots are
+retained rather than inferred from the nominal rate. The
 first three warmup scans remain in raw data with invalid status. A nominal full
 30-second trial has at most 27 valid samples per channel, often fewer after
 startup, scheduling or driver effects. Each sample records the conservative

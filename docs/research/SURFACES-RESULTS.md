@@ -186,6 +186,12 @@ pose features, file declarations bypassing actual streamed-record bounds,
 metadata edits replacing validated snapshots and caller edits changing cached
 qualification. Full current counts belong to the exact-head CI logs.
 
+CI also checks the actual packaged ZIP: every declared size/hash, bounded safe
+extraction outside Git, and recomputation of the aligned raw control plus all
+seven assembly replays. The independent packaging smoke passed at `ed13d77`;
+the final head repeats it after packaging. Declared commit/tree identity and
+file integrity are checked; the manifest is not a publisher signature.
+
 ## Hypothesis and dependency ledger
 
 | Hypothesis | Prepared work | Missing evidence and disposition |

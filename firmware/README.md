@@ -50,7 +50,9 @@ ABORT
 ```
 
 Duration is strict unsigned decimal. ARM requires the named unit's ignored
-`main/operator_profile.h`, matching reference/proof/MAC and verified pin claims.
+`main/operator_profile.h`, matching embedded reference/proof hashes and actual
+MAC, and verified pin claims. The host validates the proof document before
+export/acquisition; the MCU checks its embedded declaration, not the proof file.
 A two-second live lease cannot extend the fixed 30-second maximum. A nonblocking
 command loop and separate bounded eight-record TX queue preserve responsiveness.
 
@@ -75,4 +77,4 @@ would need verified mapping and the stricter physical guard.
 
 Native tests compile actual runtime/driver/control source with simulated SDK
 seams. Exact-head CI builds both profiles against IDF v6.1. Neither is an actual
-unit test. See [component status](components/README.md).
+received physical board test. See [component status](components/README.md).
