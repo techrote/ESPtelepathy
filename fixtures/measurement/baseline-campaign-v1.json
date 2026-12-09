@@ -1,0 +1,173 @@
+{
+  "analysis_predeclaration": {
+    "final_split": "freeze session and physical board-pair-disjoint split before tuning",
+    "grouping": [
+      "physical_board_pair",
+      "reseating_session"
+    ],
+    "initial_analysis": "raw validity, loss, per-channel level/noise/drift only",
+    "labels_are_not_predictors": true,
+    "limitations": "Twenty-seven nominal valid samples at 1 Hz in a 30 s run support initial diagnostics only. Autocorrelation reduces effective sample count. No code recovery, spatial rank or pose accuracy is claimed.",
+    "negative_controls": [
+      "no neighbour before/after",
+      "complete removal/reseating",
+      "unpowered neighbour where relevant",
+      "wrong code with fixed independent timing where relevant",
+      "shuffled labels at whole-trial/session level, not individual samples",
+      "radio-active versus quiet in a separately gated later campaign",
+      "LED-off verified by operator, not inferred from uninitialized driver",
+      "equal-total-brightness spatial permutations in a later gated campaign",
+      "changed power/cable/surface and held-out board pairs"
+    ],
+    "no_go_rule": "If retained raw controls do not separate after reseating and nuisance controls, keep the relevant hypothesis unresolved or report the quantified condition-specific negative result; return unknown pose.",
+    "unknown_until_observable": true
+  },
+  "baseline_serial_budget": {
+    "assumed_record_bytes": 900,
+    "baud": 115200,
+    "evidence": "hypothesis",
+    "fits_planning_budget": true,
+    "limitations": "Measure complete record sizes, control traffic, USB/UART stalls and all losses; scan timestamps must not be reconstructed from this model.",
+    "model": "8N1-ten-bits-per-byte-v1",
+    "physical_bytes_per_second": 11520.0,
+    "required_bytes_per_second": 6300.0,
+    "reserve_fraction": 0.4,
+    "scan_period_us": 1000000,
+    "transport_verified": false,
+    "utilization": 0.546875
+  },
+  "board_ids": [
+    "owner-board-a",
+    "owner-board-b"
+  ],
+  "campaign_sha256": "7e44c46466de4b7bcadad177a0d0c1b27c2c87b62b6f9fae32a5fdc96f93f97c",
+  "capture_plan_template": {
+    "environment": {
+      "ambient": "",
+      "nearby_objects": "",
+      "power": "",
+      "surface": ""
+    },
+    "exclusions": [],
+    "fixture": {
+      "id": "",
+      "neighbour_present": false,
+      "observed_led_state": "unknown",
+      "placement": ""
+    },
+    "notes": "",
+    "operator": "",
+    "protocol": {
+      "id": "stock-passive-baseline-v1",
+      "version": 1
+    },
+    "schema": "esptelepathy.capture-plan",
+    "schema_version": 1
+  },
+  "evidence": "hypothesis",
+  "hypotheses": [
+    "H2"
+  ],
+  "kind": "baseline",
+  "ordering": "sha256-sort-canonical-condition-v1",
+  "physical_data_available": false,
+  "physical_execution_authorized": false,
+  "prerequisites": [
+    "ETP-002 named actual-board identity, package and per-pin ownership verification",
+    "Explicit owner-authorized physical access and continuously present operator",
+    "Recorded power, cable, ground topology, surface, ambient and nearby objects"
+  ],
+  "runtime_states": {
+    "ambient_radio": "uncontrolled-unless-independently-measured",
+    "observed_physical_led_state": "operator-record-required",
+    "receiver_led": "not_initialized",
+    "receiver_radio": "not_started"
+  },
+  "schema": "esptelepathy.campaign",
+  "schema_version": 1,
+  "seed": 173,
+  "status": "planned-not-executed",
+  "trials": [
+    {
+      "actual_end_us": null,
+      "actual_start_us": null,
+      "capture_path": null,
+      "condition": {
+        "gap_mm": null,
+        "ground_truth_source": "operator-or-fixture-required",
+        "label": "no-neighbour-baseline",
+        "neighbour": "absent",
+        "physical_truth_measured": false,
+        "quarter_turns": null,
+        "seam_offset_mm": null
+      },
+      "duration_us": 30000000,
+      "execution_status": "awaiting-operator",
+      "minimum_operator_pause_after_us": 0,
+      "neighbour_board_id": null,
+      "nominal_scan_count": 30,
+      "nominal_valid_scan_upper_bound": 27,
+      "operator_rearm_required": true,
+      "receiver_board_id": "owner-board-a",
+      "remove_and_reseat_before_block": true,
+      "requested_scan_period_us": 1000000,
+      "reseating_block": 0,
+      "trial_id": "trial-000",
+      "warmup_scans_retained_invalid": 3
+    },
+    {
+      "actual_end_us": null,
+      "actual_start_us": null,
+      "capture_path": null,
+      "condition": {
+        "gap_mm": null,
+        "ground_truth_source": "operator-or-fixture-required",
+        "label": "no-neighbour-baseline",
+        "neighbour": "absent",
+        "physical_truth_measured": false,
+        "quarter_turns": null,
+        "seam_offset_mm": null
+      },
+      "duration_us": 30000000,
+      "execution_status": "awaiting-operator",
+      "minimum_operator_pause_after_us": 0,
+      "neighbour_board_id": null,
+      "nominal_scan_count": 30,
+      "nominal_valid_scan_upper_bound": 27,
+      "operator_rearm_required": true,
+      "receiver_board_id": "owner-board-a",
+      "remove_and_reseat_before_block": true,
+      "requested_scan_period_us": 1000000,
+      "reseating_block": 1,
+      "trial_id": "trial-001",
+      "warmup_scans_retained_invalid": 3
+    },
+    {
+      "actual_end_us": null,
+      "actual_start_us": null,
+      "capture_path": null,
+      "condition": {
+        "gap_mm": null,
+        "ground_truth_source": "operator-or-fixture-required",
+        "label": "no-neighbour-baseline",
+        "neighbour": "absent",
+        "physical_truth_measured": false,
+        "quarter_turns": null,
+        "seam_offset_mm": null
+      },
+      "duration_us": 30000000,
+      "execution_status": "awaiting-operator",
+      "minimum_operator_pause_after_us": 0,
+      "neighbour_board_id": null,
+      "nominal_scan_count": 30,
+      "nominal_valid_scan_upper_bound": 27,
+      "operator_rearm_required": true,
+      "receiver_board_id": "owner-board-a",
+      "remove_and_reseat_before_block": true,
+      "requested_scan_period_us": 1000000,
+      "reseating_block": 2,
+      "trial_id": "trial-002",
+      "warmup_scans_retained_invalid": 3
+    }
+  ]
+}

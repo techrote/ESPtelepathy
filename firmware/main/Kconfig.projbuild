@@ -1,0 +1,10 @@
+menu "ESPtelepathy research gates"
+config ETP_PASSIVE_CAPTURE
+    bool "Compile operator-controlled passive capture runtime"
+    default n
+    help
+        Experimental software. This does not authorize sensing. A generated
+        actual-board profile matching the chip MAC, verified GPIO ownership,
+        explicit ARM and a two-second operator heartbeat are still required.
+        No LED, radio or GPIO stimulus is started by this passive runtime.
+endmenu

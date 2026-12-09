@@ -1,0 +1,135 @@
+{
+  "schema": "esptelepathy.board-profile",
+  "schema_version": 1,
+  "profile_id": "waveshare-matrix-reference-v1",
+  "evidence": "hypothesis",
+  "authority": "reference-design-only",
+  "purchased_unit_verified": false,
+  "manufacturer": "Waveshare",
+  "sku": 27119,
+  "reference_chip": "ESP32-S3FH4R2",
+  "dimensions_mm": [
+    25,
+    25
+  ],
+  "touch_capable_gpio": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "stock_touch_gpio": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "stock_digital_probe_gpio": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40
+  ],
+  "unavailable_touch_gpio": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "left_edge_top_to_bottom": [
+    "5V",
+    "GND",
+    "3V3",
+    "GPIO7",
+    "GPIO6",
+    "GPIO5",
+    "GPIO4",
+    "GPIO3",
+    "GPIO2",
+    "GPIO1"
+  ],
+  "right_edge_top_to_bottom": [
+    "GPIO33",
+    "GPIO34",
+    "GPIO35",
+    "GPIO36",
+    "GPIO37",
+    "GPIO38",
+    "GPIO39",
+    "GPIO40",
+    "TX",
+    "RX"
+  ],
+  "contact_centres": "not-measured; edge order is not calibrated electrode geometry",
+  "ownership": {
+    "reserved_unverified": [
+      8,
+      9
+    ],
+    "imu_int1": 10,
+    "imu_sda": 11,
+    "imu_scl": 12,
+    "imu_int2": 13,
+    "led_din": 14,
+    "usb_dm": 19,
+    "usb_dp": 20,
+    "uart_tx": 43,
+    "uart_rx": 44,
+    "boot": 0
+  },
+  "constraints": {
+    "touch_shield_capable_gpio": 14,
+    "touch_shield_available": false,
+    "four_edge_electrodes": false,
+    "gpio3_strapping_caution": true,
+    "probe_pins_require_memory_package_check": true,
+    "outputs_must_not_be_wired_together": true,
+    "post_frame_led_probe_proven": false
+  },
+  "led": {
+    "part": "WS2812B-0807",
+    "pixels": 64,
+    "dout": "TP1; output only; not a touch input",
+    "level_shifter": "DMG1012T-7",
+    "physical_index_map": null,
+    "actual_output_polarity_verified": false,
+    "max_component_pwm": 8,
+    "max_total_rgb": 512,
+    "max_active_duration_ms": 5000,
+    "dynamic_current_model_ma_per_full_channel": 20,
+    "current_model_status": "planning assumption; no measured current or thermal guarantee"
+  },
+  "imu": {
+    "part": "QMI8658C",
+    "reference_sdo_sa0": "GND",
+    "actual_i2c_address": null,
+    "actual_device_id": null
+  },
+  "sources": [
+    "https://docs.waveshare.com/ESP32-S3-Matrix",
+    "https://files.waveshare.com/wiki/ESP32-S3-Matrix/ESP32-S3-Matrix-Sch.pdf",
+    "https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-reference/peripherals/cap_touch_sens.html",
+    "https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf"
+  ],
+  "source_review_date": "2026-12-08"
+}

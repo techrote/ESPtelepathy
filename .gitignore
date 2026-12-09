@@ -6,9 +6,15 @@ __pycache__/
 
 # ESP-IDF generated state
 firmware/build/
+firmware/build-*/
 firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/managed_components/
+firmware/sdkconfig.*.generated
+firmware/sdkconfig.*.generated.old
+firmware/main/operator_profile.h
+artifacts/
+captures/
 
 # Local environment / credentials
 .env

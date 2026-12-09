@@ -1,0 +1,83 @@
+{
+  "board_dimensions_mm": [
+    25.0,
+    25.0
+  ],
+  "carrier_dimensions_mm": [
+    35.0,
+    35.0
+  ],
+  "carrier_material": "nonconductive, dry, measured, no conductive coating",
+  "conditions": [
+    "Stock-board baseline and controlled negative result must be retained first",
+    "Actual dimensions, pin ownership and per-electrode insulation verified",
+    "No GPIO3 strap use, no GPIO8-14 repurposing, no driven-output connections",
+    "No operator construction or excitation is authorized by this drawing",
+    "Record lead routes, foil and adhesive thickness, resistance and photographs",
+    "Ten-millimetre carrier gap is an augmentation condition, not a stock seam"
+  ],
+  "coordinate_origin": "board centre; x right, y down; board viewed from LED face",
+  "design_id": "removable-four-strip-carrier-v1",
+  "design_sha256": "4047cc49ea549e19471d00512e4ece85afdefa27b06c80096712ec53fc800f21",
+  "dimension_authority": "operator-input-or-unverified-reference",
+  "electrode_material": "removable copper foil, electrically insulated from board",
+  "electrodes": [
+    {
+      "centre_mm": [
+        -14.5,
+        0
+      ],
+      "gpio": 1,
+      "name": "west",
+      "size_mm": [
+        1.5,
+        18
+      ]
+    },
+    {
+      "centre_mm": [
+        14.5,
+        0
+      ],
+      "gpio": 2,
+      "name": "east",
+      "size_mm": [
+        1.5,
+        18
+      ]
+    },
+    {
+      "centre_mm": [
+        0,
+        -14.5
+      ],
+      "gpio": 4,
+      "name": "north",
+      "size_mm": [
+        18,
+        1.5
+      ]
+    },
+    {
+      "centre_mm": [
+        0,
+        14.5
+      ],
+      "gpio": 5,
+      "name": "south",
+      "size_mm": [
+        18,
+        1.5
+      ]
+    }
+  ],
+  "evidence": "hypothesis",
+  "fabricated": false,
+  "foil_to_board_edge_clearance_mm": 1.25,
+  "lead_length_mm_target": 50,
+  "lead_length_mm_tolerance": 2,
+  "minimum_board_edge_gap_with_two_abutting_carriers_mm": 10,
+  "physical_gate_passed": false,
+  "schema": "esptelepathy.fixture-design",
+  "schema_version": 1
+}

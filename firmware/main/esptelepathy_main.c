@@ -4,6 +4,7 @@
 
 #include "esp_app_desc.h"
 #include "project_identity.h"
+#include "etp_capture_runtime.h"
 
 static void bytes_to_hex(const uint8_t *input, size_t input_length, char *output)
 {
@@ -44,4 +45,5 @@ void app_main(void)
         elf_sha256,
         app->date,
         app->time);
+    etp_capture_runtime();
 }

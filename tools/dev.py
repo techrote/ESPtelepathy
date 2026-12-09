@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -64,10 +65,28 @@ def check() -> None:
     host_test()
 
 
-def firmware_build(*, native: bool) -> None:
+def firmware_build(*, native: bool, profile: str = "diagnostic") -> None:
+    build_dir = "build" if profile == "diagnostic" else "build-experimental"
+    defaults = "sdkconfig.defaults"
+    if profile == "experimental":
+        defaults += ";sdkconfig.experimental.defaults"
+    common = [
+        "idf.py",
+        "-B",
+        build_dir,
+        "-D",
+        f"SDKCONFIG=sdkconfig.{profile}.generated",
+        "-D",
+        f"SDKCONFIG_DEFAULTS={defaults}",
+    ]
     if native:
-        run(["idf.py", "set-target", "esp32s3"], cwd=ROOT / "firmware")
-        run(["idf.py", "build"], cwd=ROOT / "firmware")
+        version = subprocess.check_output(["idf.py", "--version"], text=True).strip()
+        if not re.fullmatch(r"ESP-IDF v6\.1(?:\.0)?", version):
+            raise RuntimeError(
+                f"native firmware build requires pinned ESP-IDF v6.1; got {version!r}"
+            )
+        run([*common, "set-target", "esp32s3"], cwd=ROOT / "firmware")
+        run([*common, "build"], cwd=ROOT / "firmware")
         return
 
     image = load_versions()["ESP_IDF_IMAGE"]
@@ -87,7 +106,14 @@ def firmware_build(*, native: bool) -> None:
     if os.name != "nt" and hasattr(os, "getuid"):
         command.extend(["--user", f"{os.getuid()}:{os.getgid()}"])
     command.extend(
-        [image, "bash", "-lc", "idf.py set-target esp32s3 && idf.py build"]
+        [
+            image,
+            "bash",
+            "-lc",
+            shlex.join([*common, "set-target", "esp32s3"])
+            + " && "
+            + shlex.join([*common, "build"]),
+        ]
     )
     run(command)
 
@@ -109,6 +135,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="use an already-active local ESP-IDF instead of the pinned Docker image",
     )
+    firmware_parser.add_argument(
+        "--profile",
+        choices=("diagnostic", "experimental"),
+        default="diagnostic",
+        help="experimental compiles opt-in paths; actual-board and runtime gates still apply",
+    )
     return parser
 
 
@@ -123,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         "check": check,
     }
     if args.command == "firmware-build":
-        firmware_build(native=args.native)
+        firmware_build(native=args.native, profile=args.profile)
     else:
         commands[args.command]()
     return 0
