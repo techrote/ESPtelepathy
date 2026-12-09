@@ -25,8 +25,10 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r host/requirements-dev.txt
       - name: RAG, lint, and host tests
         run: python tools/dev.py check
+      - name: Reproduce raw controls, frozen models and assembly replays
+        run: python tools/qualify_surfaces.py --output artifacts/synthetic-qualification
       - name: Package exact host source and laboratory
-        run: python tools/package_artifacts.py host
+        run: python tools/package_artifacts.py host --qualification artifacts/synthetic-qualification
       - name: Upload host toolkit
         uses: actions/upload-artifact@v4
         with:

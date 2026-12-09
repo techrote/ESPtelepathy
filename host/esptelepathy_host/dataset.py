@@ -135,6 +135,7 @@ def create_dataset(output, *, records=None, raw_file=None, schedule, metadata, a
 
 def write_report(output, report):
     path = Path(output)
+    encoded = canonical_json(report) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8", newline="\n") as stream:
-        stream.write(canonical_json(report) + "\n")
+        stream.write(encoded)

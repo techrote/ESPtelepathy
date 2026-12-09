@@ -12,6 +12,10 @@
 #include "esp_app_desc.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 #include "etp_board.h"
 #include "etp_reference_profile.h"
 #include "etp_experiment.h"
@@ -41,6 +45,13 @@
 #endif
 
 #define CAPTURE_CONFIG_ID "stock-passive-1hz-v1"
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#define CAPTURE_CONSOLE "usb-serial-jtag"
+#define CAPTURE_USB_RX_BUFFER_BYTES 256U
+#define CAPTURE_USB_TX_BUFFER_BYTES 256U
+#else
+#define CAPTURE_CONSOLE "other-console"
+#endif
 #define TX_DEPTH 8
 typedef struct { size_t length; char text[ETP_TELEMETRY_LINE_CAPACITY]; } tx_message_t;
 static StaticQueue_t tx_queue_control;
@@ -56,6 +67,16 @@ static uint64_t next_scan_us;
 static uint8_t actual_mac[6];
 
 static uint64_t now_us(void) { return (uint64_t)esp_timer_get_time(); }
+
+static void release_console_driver(void)
+{
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    /* Only called after this runtime installed the driver successfully. Return
+     * VFS to its basic implementation before releasing the driver's buffers. */
+    usb_serial_jtag_vfs_use_nonblocking();
+    (void)usb_serial_jtag_driver_uninstall();
+#endif
+}
 
 static bool enqueue(const char *line, size_t length, void *argument)
 {
@@ -75,6 +96,9 @@ static void transmit_task(void *argument)
     for (;;) {
         if (xQueueReceive(tx_queue, &message, portMAX_DELAY) == pdTRUE) {
             /* Console stalls cannot hold the sensing task or its abort lease. */
+            /* IDF's VFS character writer can drop bytes on a full transport
+             * while reporting success. Queue acceptance is not delivery proof;
+             * the host must retain and reject framing/loss failures. */
             (void)fwrite(message.text, 1, message.length, stdout);
             (void)fflush(stdout);
         }
@@ -106,6 +130,7 @@ static void capabilities(void)
         actual_mac[0],actual_mac[1],actual_mac[2],actual_mac[3],actual_mac[4],actual_mac[5]);
     etp_json_begin(&value, buffer, sizeof buffer);
     (void)etp_json_u64(&value, "schema_version", 1);
+    (void)etp_json_string(&value, "console_transport", CAPTURE_CONSOLE);
     (void)etp_json_bool(&value, "passive_capture_compiled", true);
     (void)etp_json_bool(&value, "operator_profile", profile_ready());
     (void)etp_json_string(&value, "board_id", ETP_OPERATOR_BOARD_ID);
@@ -166,6 +191,7 @@ static bool emit_session(void)
     (void)etp_json_bool(&capabilities, "post_frame_probe", false);
     (void)etp_json_string(&capabilities, "led_state", "not_initialized");
     (void)etp_json_string(&capabilities, "radio_state", "not_started");
+    (void)etp_json_string(&capabilities, "console_transport", CAPTURE_CONSOLE);
     (void)etp_json_end(&capabilities);
     etp_json_begin(&config, config_buffer, sizeof config_buffer);
     (void)etp_json_string(&config, "preset", "idf61-s3-v2-measure-v1");
@@ -239,10 +265,23 @@ static void command(const char *line)
             stop_capture("heartbeat_lease_expired");
         return;
     }
-    char run[37], session[37], ack[16], extra;
-    unsigned duration_ms;
-    if (sscanf(line, "ARM %36s %36s %u %15s %c", run, session, &duration_ms, ack, &extra) == 4
+    char run[37], session[37], duration_text[16], ack[16], extra;
+    if (!strncmp(line, "ARM ", 4)
+        && sscanf(line, "ARM %36s %36s %15s %15s %c", run, session, duration_text, ack, &extra) == 4
         && !strcmp(ack, "PRESENT")) {
+        /* Never scan an untrusted decimal directly into an unsigned integer:
+         * libc conversions can wrap a huge token into an apparently safe run. */
+        const size_t length = strlen(duration_text);
+        if (length < 4 || length > 5 || duration_text[0] == '0') {
+            status("REFUSED malformed_duration_decimal"); return;
+        }
+        unsigned duration_ms = 0;
+        for (size_t i=0; i<length; ++i) {
+            if (duration_text[i] < '0' || duration_text[i] > '9') {
+                status("REFUSED malformed_duration_decimal"); return;
+            }
+            duration_ms = duration_ms*10U + (unsigned)(duration_text[i]-'0');
+        }
         arm_capture(run, session, duration_ms);
     } else status("REFUSED command_requires_ARM_UUID_UUID_duration_ms_PRESENT");
 }
@@ -288,11 +327,26 @@ void etp_capture_runtime(void)
     if (esp_efuse_mac_get_default(actual_mac) != ESP_OK) {
         puts("ESPTELEPATHY_STATUS REFUSED hardware_MAC_unavailable"); return;
     }
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    /* IDF v6.1's USB VFS O_NONBLOCK read sizes input through the installed
+     * driver's RX ring. With only the basic FIFO implementation it can report
+     * no input indefinitely. Allocate once, before fcntl and before any arm. */
+    usb_serial_jtag_driver_config_t console_config = {
+        .rx_buffer_size = CAPTURE_USB_RX_BUFFER_BYTES,
+        .tx_buffer_size = CAPTURE_USB_TX_BUFFER_BYTES
+    };
+    if (usb_serial_jtag_driver_install(&console_config) != ESP_OK) {
+        puts("ESPTELEPATHY_STATUS REFUSED usb_console_driver_initialization"); return;
+    }
+    usb_serial_jtag_vfs_use_driver();
+#endif
     if (fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK) < 0) {
+        release_console_driver();
         puts("ESPTELEPATHY_STATUS REFUSED nonblocking_console_required"); return;
     }
     tx_queue = xQueueCreateStatic(TX_DEPTH, sizeof(tx_message_t), tx_queue_storage, &tx_queue_control);
     if (tx_queue == NULL || xTaskCreate(transmit_task, "etp_tx", 6144, NULL, 4, NULL) != pdPASS) {
+        release_console_driver();
         puts("ESPTELEPATHY_STATUS REFUSED bounded_transport_unavailable"); return;
     }
     capabilities();

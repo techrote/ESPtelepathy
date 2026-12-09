@@ -156,10 +156,16 @@ def read_validated_dataset(directory) -> tuple[dict, dict, list, dict]:
         "schedule changed between validation and analysis",
     )
     groups = defaultdict(list)
+    actual_records = 0
     for item in manifest["captures"]:
         for record in iter_capture(
             safe_dataset_path(root, item["path"]), expected_sha256=item["sha256"]
         ):
+            actual_records += 1
+            require(
+                actual_records <= MAX_ANALYSIS_RECORDS,
+                "actual analysis allocation exceeds 200000 records",
+            )
             groups[(record["board_id"], record["session_id"])].append(record)
     require(
         not schedule or len(groups) == 1,

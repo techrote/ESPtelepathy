@@ -17,6 +17,7 @@ SCHEMA_VERSION = 1
 MANIFEST_SCHEMA = "esptelepathy.dataset"
 MAX_LINE_BYTES = 16384
 MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_RAW_BYTES = 128 * 1024 * 1024
 MAX_RECORDS = 2_000_000
 MAX_SESSIONS = 256
 MAX_BOARDS = 64
@@ -559,9 +560,12 @@ def iter_capture(path, *, state=None, expected_sha256=None):
     state = state if state is not None else CaptureState()
     require(Path(path).is_file(), "capture must be a regular file")
     digest = hashlib.sha256()
+    total_bytes = 0
     with Path(path).open("rb") as stream:
         line_number = 0
         while line := stream.readline(MAX_LINE_BYTES + 1):
+            total_bytes += len(line)
+            require(total_bytes <= MAX_RAW_BYTES, "raw capture exceeds 128 MiB")
             digest.update(line)
             line_number += 1
             try:

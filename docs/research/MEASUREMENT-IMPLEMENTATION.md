@@ -112,8 +112,9 @@ wrong-code controls. None of these algorithms establishes physical coupling.
 
 ## Qualification performed
 
-The measurement branch's `python tools/dev.py check` passes 44 host tests at this
-checkpoint, including 20 new measurement/stimulus/campaign tests plus the 24-test
+The measurement-only checkpoint `c77eb60d3e6d45d523568d828de409413f0a1ea9`
+passed `python tools/dev.py check` with 44 host tests, including 20 new
+measurement/stimulus/campaign tests plus the 24-test
 identity/telemetry base. Native C seams compile with C11, `-Wall -Wextra -Werror
 -pedantic` and undefined-behavior sanitizer. Evidence from these tests is software
 simulation, never a physical recording.
@@ -138,6 +139,17 @@ The fake IDF seam deliberately exercises logic without a device. Actual pinned
 SDK compilation is a separate CI gate on the parent integrated commit; use that
 commit's workflow/artifact identity, not this prose, to identify a firmware binary.
 No local Docker toolchain or physical board is assumed by the native tests.
+
+Integrated runtime qualification additionally includes nine tests in
+`host/tests/test_capture_runtime.py`, using actual runtime/telemetry source with
+synthetic SDK, console, clock, queue and raw-driver boundaries. They check
+complete INFO/session identity, generated-header and MAC refusals, both timeout
+scopes, strict decimal duration syntax, warmup/late/loss reporting, full-queue
+shutdown, heartbeat and duration expiry, abort and malformed commands. The
+diagnostic configuration also links without any hardware implementation.
+Every emitted test record is labelled `simulated`. See
+[the native runtime boundary](../../host/tests/native_runtime/README.md).
+Use the integrated commit's qualification result for the full current test count.
 
 ## Hypothesis disposition
 

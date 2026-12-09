@@ -250,6 +250,33 @@ class CaptureRecorder:
             "raw_sha256": hash_file(self.raw_path),
         }
 
+    def completion_failure(self) -> str | None:
+        """Require a complete, lossless envelope; sample validity remains separate.
+
+        SDK console writes are not end-to-end acknowledgments. A clean parse
+        alone must not turn an observed sequence gap into a successful capture.
+        Failed but structurally valid raw data remains available for diagnosis.
+        """
+        if self.invalid_capture:
+            return "invalid_capture"
+        if self.pending:
+            return "incomplete_console_tail"
+        if self.end_reason != "duration_complete":
+            return self.end_reason or "capture_end_missing"
+        if self.state.families.get("touch_sample", 0) == 0:
+            return "no_touch_samples_captured"
+        summary = self.state.summary()
+        if any(
+            summary[name]
+            for name in (
+                "sequence_gaps",
+                "declared_dropped_records",
+                "transport_dropped_records",
+            )
+        ):
+            return "capture_loss_detected"
+        return None
+
 
 def _write(port, data: bytes) -> None:
     require(port.write(data) == len(data), "partial serial command write")
@@ -309,7 +336,7 @@ def acquire_serial(
     )
     require(
         type(baud) is int and baud == 115200,
-        "first passive capture uses the budgeted 115200-baud path",
+        "first passive capture retains the 115200 host serial setting",
     )
     text(port_name, "serial port", 256)
     attestation_path, plan_path, output = Path(attestation_path), Path(plan_path), Path(output)
@@ -415,16 +442,17 @@ def acquire_serial(
             except Exception as exc:
                 failure = failure or f"serial close failed: {exc}"
         recorder.close()
+    failure = failure or recorder.completion_failure()
     status = {
         "schema": "esptelepathy.acquisition-result",
         "schema_version": 1,
-        "ok": failure is None
-        and recorder.end_reason == "duration_complete"
-        and not recorder.invalid_capture
-        and not recorder.pending,
+        "ok": failure is None,
         "failure": failure,
         "evidence": recorder.state.evidence or "hypothesis",
         "physical_observability": "unresolved",
+        "touch_samples": recorder.state.families.get("touch_sample", 0),
+        "sample_validity_is_separate_from_transport_success": True,
+        "transport_delivery_acknowledged": False,
         "capture": recorder.summary(),
         "dataset": None,
     }

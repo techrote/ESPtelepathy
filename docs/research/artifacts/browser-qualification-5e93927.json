@@ -1,0 +1,161 @@
+{
+  "artifact_preservation": "Interaction results retained through orchestration checkpoint after executor reset. Newest PNGs were inspected but temporary copies were lost; the earlier committed screenshot is explicitly captioned with its original source.",
+  "browser_build_locator": "chromium_headless_shell-1194",
+  "browser_contexts": 2,
+  "browser_launch_flags": [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu"
+  ],
+  "checks": [
+    {
+      "heapUsed": 3135228,
+      "name": "pair",
+      "reason": "supported by simulated response templates",
+      "stats": "2\ntiles\n1\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 3915740,
+      "name": "quarter_turn",
+      "reason": "supported by simulated response templates",
+      "stats": "2\ntiles\n1\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 4878148,
+      "name": "drag_gap",
+      "reason": "no observable code or failed controls",
+      "stats": "2\ntiles\n0\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "GRAPH REJECTED"
+    },
+    {
+      "heapUsed": 4052056,
+      "name": "reassemble",
+      "reason": "supported by simulated response templates",
+      "stats": "2\ntiles\n1\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 3206324,
+      "name": "ribbon",
+      "reason": "supported by simulated response templates",
+      "stats": "3\ntiles\n2\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 3672300,
+      "name": "corner",
+      "reason": "supported by simulated response templates",
+      "stats": "3\ntiles\n2\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 6317244,
+      "name": "offset",
+      "reason": "supported by simulated response templates",
+      "stats": "3\ntiles\n2\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 5070172,
+      "name": "separated",
+      "reason": "supported by simulated response templates",
+      "stats": "3\ntiles\n1\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 4386884,
+      "name": "loop",
+      "reason": "supported by simulated response templates",
+      "stats": "4\ntiles\n4\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 6650372,
+      "name": "contradictory_loop",
+      "reason": "component quarantined:inconsistent cycle,multiple neighbors in slot,overlapping tiles",
+      "stats": "4\ntiles\n0\naccepted edges\n1\ncomponents\n4\nunresolved",
+      "status": "GRAPH REJECTED"
+    },
+    {
+      "heapUsed": 5663592,
+      "name": "peer_removed",
+      "reason": "no observable code or failed controls",
+      "stats": "2\ntiles\n0\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "GRAPH REJECTED"
+    },
+    {
+      "heapUsed": 4119768,
+      "name": "peer_restored",
+      "reason": "supported by simulated response templates",
+      "stats": "2\ntiles\n1\naccepted edges\n1\ncomponents\n0\nunresolved",
+      "status": "ACCEPTED"
+    },
+    {
+      "heapUsed": 3929676,
+      "name": "zero_coupling",
+      "reason": "no observable code or failed controls",
+      "stats": "2\ntiles\n0\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "GRAPH REJECTED"
+    },
+    {
+      "heapUsed": 4893728,
+      "name": "orientation_alias",
+      "reason": "calibration missing or confounded classes",
+      "stats": "2\ntiles\n0\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "GRAPH REJECTED"
+    },
+    {
+      "heapUsed": 7032976,
+      "name": "all_channels_missing",
+      "reason": "no observable code or failed controls",
+      "stats": "2\ntiles\n0\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "GRAPH REJECTED"
+    },
+    {
+      "heapUsed": 6673792,
+      "name": "stale",
+      "reason": "stale observation",
+      "stats": "2\ntiles\n0\naccepted edges\n2\ncomponents\n1\nunresolved",
+      "status": "GRAPH REJECTED"
+    }
+  ],
+  "errors": [],
+  "evidence": "simulated",
+  "exact_response_bytes_preserved": true,
+  "failures": [],
+  "head": "5e939278f74214b8d3d088ec3faebdc081eae4b7",
+  "mobileOverflow": false,
+  "physical_access": false,
+  "renderer_notes": {
+    "cause": "not established; shared storage and memory were constrained",
+    "heap_sample_max_bytes": 7032976,
+    "heap_sample_min_bytes": 3135228,
+    "outcome": "renderer_crash",
+    "previous_attempts": 2,
+    "successful_run_page_errors": 0
+  },
+  "replayBytes": 1669215,
+  "replayVerified": "Verified: raw data, analysis and topology reproduced exactly.",
+  "schema": "esptelepathy.browser-qualification",
+  "schema_version": 1,
+  "source_files": {
+    "host/esptelepathy_host/data/synthetic_alias_v1.json": "742d8fd4d1d32b7500cafcfeacc90c862d013eb4485eb25b54d2902932ab4c1f",
+    "host/esptelepathy_host/data/synthetic_left_edge_v1.json": "c82725d46ec4ad56b534a808d15924c9d8378232356e915f3992a37f51ae0575",
+    "host/esptelepathy_host/effects.py": "87ae90889713ac1f1dabcc61b0919748e2f8c6312128a464925218afc06098da",
+    "host/esptelepathy_host/inference.py": "f123ea6af58e0fa8c98fc033f3ac773a6075f6bf270d2e045763bfce4dad24f1",
+    "host/esptelepathy_host/lab.py": "903a554e249b2de54880c7f74b34de0033b79ef215f7f50e8e763bff233f008e",
+    "host/esptelepathy_host/lab_assets/index.html": "0df49260bfa84ea9b6ce91f72e206c9ad39536cc51a805231414530b7e5b1886",
+    "host/esptelepathy_host/lab_assets/lab.css": "e9e638a6cec9f2ca40d6a566cebace469e846755077b391bc5461aac0d27d0ec",
+    "host/esptelepathy_host/lab_assets/lab.js": "251cadca73e7018ae81e33aea4a5a63de3e1d2df4911b47994703e1bddda6b87",
+    "host/esptelepathy_host/observability.py": "31ca00c488e430cea680a4d639ca82005af08fe5a9d0c6d5759640b05567a2b1",
+    "host/esptelepathy_host/protocol.py": "50c454aebbe4f9430d93dc20bd23a7b26319ab01bf49c9396b628b17c5b9ef0f",
+    "host/esptelepathy_host/response.py": "0bb4e64eb6d5c9aec297b38b634238a5505d48cd1c6bb453bf05021310dc732f",
+    "host/esptelepathy_host/simulation.py": "cc1c84f86728023fae1fa861ca38ecfd4ceda1e85738973b0a150ffc4dd5f444",
+    "host/esptelepathy_host/telemetry.py": "6216183d1fea3233ba7fe5475c4a5934ed24df8388fbf11f581335e272262ed4",
+    "host/esptelepathy_host/topology.py": "e556a245af1cb7c8337ce95df116428c3dbcf5e417ed4fbc8b39de18748e58ca"
+  },
+  "source_tree_clean": true,
+  "tamperRejected": "Replay rejected: lab replay content hash mismatch"
+}

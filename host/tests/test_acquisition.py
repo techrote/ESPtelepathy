@@ -187,6 +187,42 @@ class CapturePlanTests(unittest.TestCase):
 
 
 class CaptureRecorderTests(unittest.TestCase):
+    def test_completion_requires_samples_end_framing_and_no_observed_loss(self):
+        """Actual byte parser and outcome rule; every record is simulated."""
+        cases = (
+            ("complete", 2, 0, 0, True, b"", None),
+            ("gap", 3, 0, 0, True, b"", "capture_loss_detected"),
+            ("declared", 2, 2, 0, True, b"", "capture_loss_detected"),
+            ("transport", 2, 0, 1, True, b"", "capture_loss_detected"),
+            ("empty", 1, 0, 0, False, b"", "no_touch_samples_captured"),
+            ("tail", 2, 0, 0, True, b"partial", "incomplete_console_tail"),
+        )
+        for name, seq, drops, transport, has_sample, tail, expected in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                recorder = CaptureRecorder(Path(tmp) / "capture", evidence="simulated")
+                end = make_record(
+                    record="event",
+                    evidence="simulated",
+                    run_id=RUN,
+                    session_id=SESSION,
+                    board_id="sim-a",
+                    seq=seq,
+                    t_us=2000,
+                    data={
+                        "kind": "capture_end",
+                        "message": "duration_complete",
+                        "dropped_records": drops,
+                    },
+                )
+                end["transport_drops"] = transport
+                records = [session(), *([sample()] if has_sample else []), end]
+                recorder.consume(
+                    ("\n".join(canonical_json(record) for record in records) + "\n").encode()
+                )
+                recorder.consume(tail)
+                recorder.close()
+                self.assertEqual(recorder.completion_failure(), expected)
+
     def test_fragmented_bytes_crlf_and_console_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             recorder = CaptureRecorder(Path(tmp) / "capture", evidence="simulated")

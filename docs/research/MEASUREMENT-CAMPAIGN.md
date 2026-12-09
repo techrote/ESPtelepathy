@@ -2,9 +2,11 @@
 
 Status: Experimental / Draft / HOLD. This protocol is executable software and
 a predeclared physical procedure. No run described here has been performed.
-ETP-002 actual identity and ETP-004 raw acquisition on a named board remain the
-immediate physical prerequisites. See [hardware verification](HARDWARE-VERIFICATION.md)
-and the normative [experiment method](../../rag/04-experiment-method.md).
+ETP-002 actual identity and ETP-004 board bring-up remain physically unverified.
+This isolated raw-capture prototype prepares part of ETP-005; an attended passive
+recording does not complete ETP-004's LED/IMU bring-up or the full ETP-005 channel
+qualification. See [hardware verification](HARDWARE-VERIFICATION.md) and the
+normative [experiment method](../../rag/04-experiment-method.md).
 
 ## What the first recording can answer
 
@@ -83,6 +85,13 @@ the verified touch channels as part of sensing. It remains a separately armed,
 bounded operation. The command does not activate digital probe outputs, change
 LED frames, start radio or configure the IMU.
 
+The current stock transport is primary USB Serial/JTAG with a bounded installed
+receive driver. The host retains a 115200 serial line setting for compatibility;
+the planner's 8N1 UART budget is not native USB throughput evidence. The SDK VFS
+does not acknowledge delivery of complete records. Keep 1 Hz until actual
+record sizes, stalls, framing, sequence gaps and end-of-capture delivery have
+been observed. A zero firmware queue-drop count does not establish lossless USB.
+
 ## Preserve and inspect everything
 
 The acquisition directory retains original console bytes and extracted NDJSON,
@@ -93,10 +102,12 @@ output directory for each attempt.
 
 ```sh
 python -m host.esptelepathy_host validate-dataset captures/baseline-a-01/dataset
+python -m host.esptelepathy_host analyse captures/baseline-a-01/dataset --output analysis/baseline-a-01.json
 ```
 
-Run the integrated baseline analysis on this retained bundle using the documented
-host analysis command. Inspect every channel's raw trace, valid/invalid counts,
+The analysis command selects the passive baseline path when no stimulus schedule
+exists; its observability result remains `not_tested`. Inspect every channel's
+raw trace, valid/invalid counts,
 reason distribution, sequence gaps and declared losses, scan duration, scheduling
 lateness, clock continuity, gross drift and noise. Retain warmup raw values for
 debugging but exclude them from inference with an explicit reason. Neither null

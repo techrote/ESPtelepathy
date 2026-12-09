@@ -637,7 +637,7 @@ def demo_pipeline(
         "metadata": capture["metadata"],
         "diagnostics": diagnostics,
         "observation": observation,
-        "qualification": qualification,
+        "qualification": copy.deepcopy(qualification),
         "model_sha256": model["sha256"],
         "physical_claim": False,
     }

@@ -1,4 +1,7 @@
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# Stock USB-C must carry both console output and operator input. A secondary
+# USB console can print logs while stdin still waits on UART GPIO43/44.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # Physical modes are intentionally disarmed in the default image.
 # CONFIG_ETP_PASSIVE_CAPTURE is not set
 # CONFIG_ETP_EXPERIMENTAL_ESPNOW is not set
