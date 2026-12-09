@@ -170,6 +170,17 @@ class AblationAndAmbiguityTests(unittest.TestCase):
 
 
 class FrozenSyntheticModelTests(unittest.TestCase):
+    def test_returned_qualification_cannot_poison_frozen_cache(self):
+        _demo_model.cache_clear()
+        self.addCleanup(_demo_model.cache_clear)
+        expected = copy.deepcopy(_demo_model(False)[1])
+        first = demo_pipeline()
+        first["qualification"]["evaluation"]["metrics"]["accepted"] = -123
+        first["qualification"]["split"]["partitions"]["train"].clear()
+        second = demo_pipeline()
+        self.assertEqual(second["qualification"], expected)
+        self.assertEqual(_demo_model(False)[1], expected)
+
     def test_frozen_models_are_self_consistent_and_explicitly_simulated(self):
         directory = Path(__file__).parents[1] / "esptelepathy_host" / "data"
         for ambiguous, name in (
